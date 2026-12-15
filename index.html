@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111511" />
+    <meta name="description" content="A free-roaming 3D arcade racer on the legendary Nürburgring Nordschleife." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <title>NORDSCHLEIFE — Green Hell Racing</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="game"></canvas>
+      <div class="vignette"></div>
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Nordschleife home"><span class="brand-mark">N</span><span>NORDSCHLEIFE<small>GREEN HELL RACING</small></span></a>
+        <div class="session-label"><span class="live-dot"></span> TOURISTENFAHRT · SESSION 01</div>
+        <button class="icon-button" id="sound-toggle" aria-label="Toggle engine sound" title="Toggle engine sound">♫ <span>SOUND ON</span></button>
+      </header>
+
+      <section class="hud" id="hud" aria-live="polite">
+        <div class="hud-left">
+          <div class="speed-card">
+            <div class="speed-reading"><span id="speed">000</span><span class="speed-unit">KM/H</span></div>
+            <div class="speed-rule"><i id="speed-fill"></i></div>
+            <div class="speed-foot"><span>PORSCHE 911 GT3</span><span id="gear">1ST</span></div>
+          </div>
+          <div class="lap-card"><span class="eyebrow">LAP TIME</span><strong id="lap-time">00:00.000</strong><span class="lap-sub">BEST <b id="best-time">—:—.---</b></span></div>
+        </div>
+        <div class="hud-right">
+          <div class="sector-card"><span class="eyebrow">CIRCUIT</span><strong>NORDSCHLEIFE</strong><span>20.8 KM <i>·</i> 73 TURNS</span></div>
+          <div class="map-card"><canvas id="minimap" width="220" height="160"></canvas><span class="map-label">TRACK MAP <i>●</i></span></div>
+        </div>
+      </section>
+
+      <div class="corner-note"><span class="corner-line"></span><span id="corner-name">HATZENBACH</span><small>APPROACHING</small></div>
+      <div class="controls-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>DRIVE</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>C</kbd><span>CAMERA</span></div>
+
+      <div class="start-screen" id="start-screen">
+        <div class="start-copy">
+          <div class="overline"><span></span> THE LEGENDARY GREEN HELL</div>
+          <h1>ONE LAP.<br /><em>NO MERCY.</em></h1>
+          <p>20.8 kilometers. 73 corners. One road through the Eifel forest.<br />The Nordschleife is waiting.</p>
+          <button class="start-button" id="start-button"><span>START YOUR LAP</span><b>→</b></button>
+          <div class="start-meta"><span>FREE DRIVE</span><i></i><span>PORSCHE 911 GT3</span><i></i><span>DRIVER VIEW <b>01</b></span></div>
+        </div>
+        <div class="track-stamp"><span>50°20'09.0"N<br />6°56'39.0"E</span><b>NÜRBURG<br />GERMANY</b><i>EST. 1927</i></div>
+      </div>
+      <div class="pause-screen hidden" id="pause-screen"><div class="overline"><span></span> SESSION PAUSED</div><h2>TAKE A BREATH.</h2><p>Press <kbd>ESC</kbd> to get back on track.</p></div>
+      <div class="toast" id="toast"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
