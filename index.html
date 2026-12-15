@@ -23,26 +23,44 @@
           <div class="speed-card">
             <div class="speed-reading"><span id="speed">000</span><span class="speed-unit">KM/H</span></div>
             <div class="speed-rule"><i id="speed-fill"></i></div>
-            <div class="speed-foot"><span>PORSCHE 911 GT3</span><span id="gear">1ST</span></div>
+            <div class="speed-foot"><span id="car-label">PORSCHE 911 GT3</span><span id="gear">N</span></div>
           </div>
           <div class="lap-card"><span class="eyebrow">LAP TIME</span><strong id="lap-time">00:00.000</strong><span class="lap-sub">BEST <b id="best-time">—:—.---</b></span></div>
         </div>
         <div class="hud-right">
-          <div class="sector-card"><span class="eyebrow">CIRCUIT</span><strong>NORDSCHLEIFE</strong><span>20.8 KM <i>·</i> 73 TURNS</span></div>
+          <div class="sector-card"><span class="eyebrow">CLASS <i id="class-label">GT3</i></span><strong id="race-position">FREE DRIVE</strong><span>20.8 KM <i>·</i> 73 TURNS</span></div>
           <div class="map-card"><canvas id="minimap" width="220" height="160"></canvas><span class="map-label">TRACK MAP <i>●</i></span></div>
         </div>
       </section>
 
       <div class="corner-note"><span class="corner-line"></span><span id="corner-name">HATZENBACH</span><small>APPROACHING</small></div>
-      <div class="controls-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>DRIVE</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>C</kbd><span>CAMERA</span></div>
+      <div class="controls-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>DRIVE</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>C</kbd><span>CAMERA</span><i></i><kbd>ESC</kbd><span>PAUSE</span></div>
 
       <div class="start-screen" id="start-screen">
         <div class="start-copy">
           <div class="overline"><span></span> THE LEGENDARY GREEN HELL</div>
           <h1>ONE LAP.<br /><em>NO MERCY.</em></h1>
-          <p>20.8 kilometers. 73 corners. One road through the Eifel forest.<br />The Nordschleife is waiting.</p>
+          <p>20.8 kilometers. 73 corners. One road through the Eifel forest.<br />Choose your machine, set the grid, and take on the Nordschleife.</p>
+          <div class="garage-controls">
+            <label>CAR &amp; CLASS
+              <select id="car-select">
+                <option value="911-gt3">Porsche 911 GT3 · GT3</option>
+                <option value="m4-gt3">BMW M4 GT3 · GT3</option>
+                <option value="amg-gt3">Mercedes-AMG GT3 · GT3</option>
+                <option value="718-gt4">Porsche 718 Cayman GT4 · GT4</option>
+                <option value="gr86-cup">Toyota GR86 Cup · CUP</option>
+              </select>
+            </label>
+            <label>RIVALS
+              <select id="opponent-select">
+                <option value="0">Free drive</option>
+                <option value="3">3 cars</option>
+                <option value="6" selected>6 cars</option>
+              </select>
+            </label>
+          </div>
           <button class="start-button" id="start-button"><span>START YOUR LAP</span><b>→</b></button>
-          <div class="start-meta"><span>FREE DRIVE</span><i></i><span>PORSCHE 911 GT3</span><i></i><span>DRIVER VIEW <b>01</b></span></div>
+          <div class="start-meta"><span>SIM SESSION</span><i></i><span>CLASS-BASED HANDLING</span><i></i><span>3 CAMERA VIEWS</span></div>
         </div>
         <div class="track-stamp"><span>50°20'09.0"N<br />6°56'39.0"E</span><b>NÜRBURG<br />GERMANY</b><i>EST. 1927</i></div>
       </div>

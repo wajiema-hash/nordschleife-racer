@@ -6,6 +6,11 @@ const mapCanvas = document.querySelector('#minimap');
 const mapContext = mapCanvas.getContext('2d');
 const speedElement = document.querySelector('#speed');
 const speedFill = document.querySelector('#speed-fill');
+const carLabel = document.querySelector('#car-label');
+const classLabel = document.querySelector('#class-label');
+const racePositionElement = document.querySelector('#race-position');
+const carSelect = document.querySelector('#car-select');
+const opponentSelect = document.querySelector('#opponent-select');
 const lapElement = document.querySelector('#lap-time');
 const bestElement = document.querySelector('#best-time');
 const gearElement = document.querySelector('#gear');
@@ -258,6 +263,58 @@ for (const x of [-1.12, 1.12]) {
   }
 }
 
+function createRival(index, count) {
+  const group = new THREE.Group();
+  const color = [0x1767a6, 0xd13826, 0xe6e1d3, 0x4c6c47, 0x8e3f77, 0xc28b27][index % 6];
+  const rivalBody = new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.35 });
+  const rivalGlass = new THREE.MeshStandardMaterial({ color: 0x17272a, metalness: 0.35, roughness: 0.28 });
+  const rivalDark = new THREE.MeshStandardMaterial({ color: 0x141716, roughness: 0.55 });
+  const part = (geometry, material, position) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(...position);
+    mesh.castShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  part(new THREE.BoxGeometry(2.05, 0.62, 4.25), rivalBody, [0, 0.78, 0]);
+  part(new THREE.BoxGeometry(1.72, 0.52, 1.9), rivalGlass, [0, 1.28, -0.08]);
+  part(new THREE.BoxGeometry(2.25, 0.12, 0.5), rivalDark, [0, 0.61, -2.35]);
+  const wheels = [];
+  for (const x of [-1.08, 1.08]) {
+    for (const z of [-1.35, 1.35]) {
+      const wheel = part(wheelGeometry, rivalDark, [x, 0.46, z]);
+      wheel.rotation.z = Math.PI / 2;
+      wheels.push(wheel);
+    }
+  }
+  scene.add(group);
+  const distance = (index - (count - 1) / 2) * 11;
+  const lane = index % 2 === 0 ? -3.1 : 3.1;
+  const pace = vehicle.maxSpeed * (0.69 + random() * 0.1);
+  return { group, wheels, distance, lane, speed: 0, targetSpeed: pace };
+}
+
+function setGrid() {
+  rivals.forEach(({ group }) => scene.remove(group));
+  const count = Number(opponentSelect.value);
+  rivals = Array.from({ length: count }, (_, index) => createRival(index, count));
+}
+
+function updateRivals(dt) {
+  for (const rival of rivals) {
+    rival.speed = Math.min(rival.targetSpeed, rival.speed + vehicle.acceleration * 0.65 * dt);
+    rival.distance += rival.speed * dt;
+    const pose = pointAtProgress(rival.distance / trackLength);
+    rival.group.position.set(
+      pose.point.x + pose.normal.x * rival.lane,
+      pose.y + 0.08,
+      pose.point.z + pose.normal.z * rival.lane
+    );
+    rival.group.rotation.y = Math.atan2(pose.tangent.x, pose.tangent.z);
+    for (const wheel of rival.wheels) wheel.rotation.x -= rival.speed * dt * 0.22;
+  }
+}
+
 const signMat = new THREE.MeshStandardMaterial({ color: 0xd4e1d4, roughness: 0.8 });
 const signPoleMat = new THREE.MeshStandardMaterial({ color: 0x585f59, roughness: 0.8 });
 for (let i = 0; i < 80; i++) {
@@ -282,8 +339,17 @@ const corners = [
   ['BRÜNNCHEN', 0.8], ['PFLANZGARTEN', 0.84], ['SCHWALBENSCHWANZ', 0.89], ['DOTTTINGER HÖHE', 0.94]
 ];
 
+const vehicles = {
+  '911-gt3': { name: 'PORSCHE 911 GT3', className: 'GT3', color: 0xd8dbd4, maxSpeed: 92, acceleration: 25, braking: 48, grip: 1.8 },
+  'm4-gt3': { name: 'BMW M4 GT3', className: 'GT3', color: 0x174d8c, maxSpeed: 88, acceleration: 24, braking: 49, grip: 1.9 },
+  'amg-gt3': { name: 'MERCEDES-AMG GT3', className: 'GT3', color: 0x7d1d24, maxSpeed: 90, acceleration: 23, braking: 51, grip: 1.85 },
+  '718-gt4': { name: 'PORSCHE 718 CAYMAN GT4', className: 'GT4', color: 0xd7b42a, maxSpeed: 76, acceleration: 19, braking: 42, grip: 1.55 },
+  'gr86-cup': { name: 'TOYOTA GR86 CUP', className: 'CUP', color: 0xb92823, maxSpeed: 66, acceleration: 16, braking: 36, grip: 1.35 }
+};
+let vehicle = vehicles[carSelect.value];
 const startPoint = frameAt(0);
 let progress = 0;
+let raceDistance = 0;
 let lateral = 0;
 let lateralVelocity = 0;
 let speed = 0;
@@ -296,6 +362,7 @@ const savedBestLap = localStorage.getItem('nordschleife-best-lap');
 let bestLap = savedBestLap === null ? Number.NaN : Number(savedBestLap);
 let currentLap = 1;
 let toastTimeout;
+let rivals = [];
 bestElement.textContent = Number.isFinite(bestLap) ? formatTime(bestLap) : '—:—.---';
 
 const keys = new Set();
@@ -399,7 +466,7 @@ function placeCar() {
   const z = point.point.z + point.normal.z * lateral;
   car.position.set(x, point.y + 0.1, z);
   const baseYaw = Math.atan2(point.tangent.x, point.tangent.z);
-  car.rotation.set(0, baseYaw - steer * Math.min(speed / 170, 1) * 0.14, 0);
+  car.rotation.set(0, baseYaw - steer * Math.min(Math.abs(speed) / 170, 1) * 0.14, 0);
   car.rotation.z = THREE.MathUtils.clamp(-lateralVelocity * 0.009, -0.13, 0.13);
   for (const wheel of wheelMeshes) wheel.rotation.x -= speed * 0.0008;
   return { point, x, z };
@@ -430,19 +497,20 @@ function update(dt) {
     const steeringInput = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
     const braking = keys.has(' ');
     steer = THREE.MathUtils.damp(steer, steeringInput, 7.5, dt);
-    const maxSpeed = 94;
-    speed += throttle * (throttle > 0 ? 25 : 37) * dt;
-    if (!throttle) speed = Math.max(0, speed - (braking ? 55 : 5.5) * dt);
-    if (throttle < 0) speed = Math.max(0, speed - 36 * dt);
-    if (braking && throttle > 0) speed = Math.max(0, speed - 31 * dt);
-    speed = THREE.MathUtils.clamp(speed, 0, maxSpeed);
+    if (throttle > 0) speed += vehicle.acceleration * dt;
+    else if (throttle < 0 && speed > 0) speed = Math.max(0, speed - vehicle.braking * dt);
+    else if (throttle < 0) speed = Math.max(-10, speed - vehicle.acceleration * 0.45 * dt);
+    else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - (braking ? 55 : 5.5) * dt);
+    if (braking && speed > 0) speed = Math.max(0, speed - 55 * dt);
+    else if (braking && speed < 0) speed = Math.min(0, speed + 55 * dt);
+    speed = THREE.MathUtils.clamp(speed, -10, vehicle.maxSpeed);
 
-    lateralVelocity += steer * (1.8 + speed * 0.018) * dt;
-    lateralVelocity *= Math.exp(-dt * (braking ? 3.2 : 1.65));
-    lateral += lateralVelocity * dt * Math.min(speed / 16, 1.45);
+    lateralVelocity += steer * (1.8 + Math.abs(speed) * 0.018) * vehicle.grip * dt;
+    lateralVelocity *= Math.exp(-dt * (braking ? 3.2 : 1.65 + vehicle.grip * 0.35));
+    lateral += lateralVelocity * dt * Math.min(Math.abs(speed) / 16, 1.45) * Math.sign(speed);
     const outside = Math.max(0, Math.abs(lateral) - 7.4);
     if (outside > 0) {
-      speed = Math.max(0, speed - (8 + outside * 3.5) * dt);
+      speed -= Math.sign(speed) * (8 + outside * 3.5) * dt;
       lateralVelocity *= Math.exp(-dt * 2.2);
       if (Math.abs(lateral) > 13) {
         lateral = Math.sign(lateral) * 13;
@@ -450,8 +518,9 @@ function update(dt) {
       }
     }
     const previousProgress = progress;
-    progress = (progress + speed / trackLength * dt) % 1;
-    if (previousProgress > 0.9 && progress < 0.1) {
+    raceDistance += speed * dt;
+    progress = ((raceDistance / trackLength) % 1 + 1) % 1;
+    if (speed > 0 && previousProgress > 0.9 && progress < 0.1) {
       if (currentLap > 1 && elapsed < bestLap) {
         bestLap = elapsed;
         localStorage.setItem('nordschleife-best-lap', String(bestLap));
@@ -466,27 +535,47 @@ function update(dt) {
       lateralVelocity = 0;
     }
     if (audioContext && oscillator && gainNode) {
-      oscillator.frequency.setTargetAtTime(58 + speed * 2.35, audioContext.currentTime, 0.08);
-      gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + speed * 0.00008 : 0, audioContext.currentTime, 0.08);
+      oscillator.frequency.setTargetAtTime(58 + Math.abs(speed) * 2.35, audioContext.currentTime, 0.08);
+      gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + Math.abs(speed) * 0.00008 : 0, audioContext.currentTime, 0.08);
     }
+    updateRivals(dt);
   }
   const carPose = placeCar();
   updateCamera(dt, carPose.point);
-  const kmh = Math.round(speed * 3.6);
+  const kmh = Math.round(Math.abs(speed) * 3.6);
   speedElement.textContent = String(kmh).padStart(3, '0');
-  speedFill.style.width = `${Math.min(100, speed / 94 * 100)}%`;
-  gearElement.textContent = speed < 1 ? 'N' : `${Math.min(6, Math.floor(speed / 16) + 1)}TH`;
+  speedFill.style.width = `${Math.min(100, Math.abs(speed) / vehicle.maxSpeed * 100)}%`;
+  const gear = Math.min(6, Math.floor(Math.abs(speed) / (vehicle.maxSpeed / 6)) + 1);
+  gearElement.textContent = speed < -0.5 ? 'REV' : speed < 1 ? 'N' : ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][gear - 1];
   lapElement.textContent = formatTime(elapsed);
   cornerElement.textContent = nearestCorner(progress);
+  if (rivals.length) {
+    const position = 1 + rivals.filter((rival) => rival.distance > raceDistance).length;
+    racePositionElement.textContent = `P${position} / ${rivals.length + 1}`;
+  }
   drawMap();
   renderer.render(scene, camera);
 }
 
 document.querySelector('#start-button').addEventListener('click', () => {
+  vehicle = vehicles[carSelect.value];
+  bodyMat.color.setHex(vehicle.color);
+  carLabel.textContent = vehicle.name;
+  classLabel.textContent = vehicle.className;
+  raceDistance = 0;
+  progress = 0;
+  currentLap = 1;
+  elapsed = 0;
+  speed = 0;
+  lateral = 0;
+  lateralVelocity = 0;
+  setGrid();
+  const startingPosition = 1 + rivals.filter((rival) => rival.distance > raceDistance).length;
+  racePositionElement.textContent = rivals.length ? `P${startingPosition} / ${rivals.length + 1}` : 'FREE DRIVE';
   startScreen.classList.add('hidden');
   lapStarted = true;
   startEngineAudio();
-  showToast('LAP 1 · GREEN FLAG');
+  showToast(rivals.length ? `GREEN FLAG · ${rivals.length + 1} CAR GRID` : 'LAP 1 · GREEN FLAG');
 });
 
 document.querySelector('#sound-toggle').addEventListener('click', (event) => {

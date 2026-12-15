@@ -1,6 +1,6 @@
 # Nordschleife — Green Hell Racing
 
-A browser-based 3D arcade driving game built with Three.js and Vite. It runs locally or directly in StackBlitz.
+A browser-based 3D racing simulator built with Three.js and Vite. It runs locally or directly in StackBlitz.
 
 ## Open in StackBlitz
 
@@ -18,10 +18,12 @@ StackBlitz installs the dependencies and starts the dev server automatically on 
 ## Controls
 
 - **W / Up:** accelerate
-- **S / Down:** brake / reverse
+- **S / Down:** brake, then reverse
 - **A / D / Left / Right:** steer
 - **Space:** handbrake
 - **C:** cycle chase, high, and close camera
 - **Esc:** pause / resume
 
-The circuit is an original, compact 3D interpretation inspired by the Nordschleife and its named corners; it is not a survey-accurate track map. The game includes an arcade handling model, animated engine tone, lap timer and local best time, corner callouts, track minimap, barriers, forest scenery, and responsive HUD.
+Choose between GT3, GT4, and Cup cars before starting. Each car has its own top speed, acceleration, braking, grip, and livery. Start a free drive or race against three or six moving AI rivals; race position updates as you pass them. The game also includes three camera distances, engine audio, lap timing and a locally saved best lap, corner callouts, a track minimap, barriers, forest scenery, and a responsive HUD.
+
+The circuit is an original 3D interpretation inspired by the Nordschleife and its named corners, not a survey-accurate track map. Handling is simulator-inspired but simplified for keyboard play; this is not a tire, suspension, or telemetry-accurate Assetto Corsa replacement.
