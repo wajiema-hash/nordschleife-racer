@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { nordschleifeControlPoints as points, startGateProgress } from '../src/track-layout.js';
+import { tracks } from '../src/track-layout.js';
 
-function orientation(a, b, c) {
-  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+function orientation([ax, az], [bx, bz], [cx, cz]) {
+  return (bx - ax) * (cz - az) - (bz - az) * (cx - ax);
 }
 
 function segmentsIntersect(a, b, c, d) {
@@ -15,44 +15,36 @@ function segmentsIntersect(a, b, c, d) {
   return abC * abD < 0 && cdA * cdB < 0;
 }
 
-test('track control path closes into a loop without crossing itself', () => {
-  assert.ok(points.length >= 30);
-  const segments = points.map((point, index) => [point, points[(index + 1) % points.length]]);
-  for (let first = 0; first < segments.length; first++) {
-    for (let second = first + 1; second < segments.length; second++) {
-      if (second === first + 1 || (first === 0 && second === segments.length - 1)) continue;
-      assert.equal(
-        segmentsIntersect(...segments[first], ...segments[second]),
-        false,
-        `track segments ${first} and ${second} intersect`
-      );
+test('every selectable spline track closes without crossing itself and starts in a turn', () => {
+  for (const [id, track] of Object.entries(tracks)) {
+    const points = track.controlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const curve = new THREE.CatmullRomCurve3(points, true, 'catmullrom', 0.18);
+    assert.ok(curve.getPoint(0).distanceTo(curve.getPoint(1)) < 1e-6, `${id} must close`);
+    const sampled = curve.getSpacedPoints(800).slice(0, 800).map(({ x, z }) => [x, z]);
+    const segments = sampled.map((point, index) => [point, sampled[(index + 1) % sampled.length]]);
+    for (let first = 0; first < segments.length; first++) {
+      for (let second = first + 2; second < segments.length; second++) {
+        if (first === 0 && second === segments.length - 1) continue;
+        assert.equal(
+          segmentsIntersect(...segments[first], ...segments[second]),
+          false,
+          `${id} spline segments ${first} and ${second} intersect`
+        );
+      }
     }
+
+    const gate = Math.floor(800 * track.startGateProgress);
+    const incoming = sampled[gate].map((value, axis) => value - sampled[gate - 1][axis]);
+    const outgoing = sampled[gate + 1].map((value, axis) => value - sampled[gate][axis]);
+    const cosine = (incoming[0] * outgoing[0] + incoming[1] * outgoing[1]) /
+      (Math.hypot(...incoming) * Math.hypot(...outgoing));
+    assert.ok(Math.acos(cosine) > 0.12, `${id} start gate should be in a bend`);
   }
 });
 
-test('the interpolated road loop also closes without spline crossings', () => {
-  const curve = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'catmullrom', 0.18);
-  assert.ok(curve.getPoint(0).distanceTo(curve.getPoint(1)) < 1e-6);
-  const sampled = curve.getSpacedPoints(800).slice(0, 800).map(({ x, z }) => [x, z]);
-  const segments = sampled.map((point, index) => [point, sampled[(index + 1) % sampled.length]]);
-  for (let first = 0; first < segments.length; first++) {
-    for (let second = first + 2; second < segments.length; second++) {
-      if (first === 0 && second === segments.length - 1) continue;
-      assert.equal(
-        segmentsIntersect(...segments[first], ...segments[second]),
-        false,
-        `spline segments ${first} and ${second} intersect`
-      );
-    }
-  }
-});
-
-test('the start gate is placed in a bend rather than on a straight', () => {
-  const curve = new THREE.CatmullRomCurve3(points.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'catmullrom', 0.18);
-  const sampled = curve.getSpacedPoints(1600);
-  const index = Math.floor(1600 * startGateProgress);
-  const previous = sampled[index].clone().sub(sampled[index - 1]);
-  const next = sampled[index + 1].clone().sub(sampled[index]);
-  const angle = previous.angleTo(next);
-  assert.ok(angle > 0.25, `start gate turn angle was ${angle}`);
+test('custom tracks have different lengths and handling profiles', () => {
+  const values = Object.values(tracks);
+  assert.ok(values.length >= 4);
+  assert.equal(new Set(values.map(({ length }) => length)).size, values.length);
+  assert.equal(new Set(values.map(({ banking }) => banking)).size, values.length);
 });

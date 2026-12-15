@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
-import { nordschleifeControlPoints, startGateProgress } from './track-layout.js';
+import { dealershipPrices, junkyardListings, modelProfiles, vehicles } from './car-catalog.js';
+import { tracks } from './track-layout.js';
 import { updateStartGate } from './race-logic.js';
 
 const canvas = document.querySelector('#game');
@@ -16,6 +17,9 @@ const carSelect = document.querySelector('#car-select');
 const opponentSelect = document.querySelector('#opponent-select');
 const engineSelect = document.querySelector('#engine-select');
 const inductionSelect = document.querySelector('#induction-select');
+const trackSelect = document.querySelector('#track-select');
+const trackLengthElement = document.querySelector('#track-length');
+const trackTurnsElement = document.querySelector('#track-turns');
 const tuningPanel = document.querySelector('#tuning-controls');
 const tuneReadout = document.querySelector('#tune-readout');
 const applyTuneButton = document.querySelector('#apply-tune-button');
@@ -67,29 +71,38 @@ sun.shadow.camera.bottom = -260;
 sun.shadow.bias = -0.00015;
 scene.add(sun);
 
-const pathCurve = new THREE.CatmullRomCurve3(nordschleifeControlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'catmullrom', 0.18);
+const storedTrackId = localStorage.getItem('nordschleife-track');
+const selectedTrackId = tracks[storedTrackId] ? storedTrackId : 'nordschleife';
+const selectedTrack = tracks[selectedTrackId];
+trackSelect.value = selectedTrackId;
+trackLengthElement.textContent = `${(selectedTrack.length / 1000).toFixed(1)} KM`;
+trackTurnsElement.textContent = selectedTrackId === 'nordschleife' ? '73 TURNS' : 'CUSTOM LAYOUT';
+document.querySelector('#track-stamp-name').innerHTML = `${selectedTrack.name.toUpperCase()}<br />${selectedTrack.length / 1000} KM`;
+document.querySelector('#track-stamp-length').textContent = selectedTrackId === 'nordschleife' ? 'EST. 1927' : 'CUSTOM CIRCUIT';
+const pathCurve = new THREE.CatmullRomCurve3(selectedTrack.controlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'catmullrom', 0.18);
 const samples = 1600;
 const spacedPath = pathCurve.getSpacedPoints(samples);
-const startOffset = Math.floor(samples * startGateProgress);
+const startOffset = Math.floor(samples * selectedTrack.startGateProgress);
 const path = Array.from({ length: samples }, (_, index) => spacedPath[(index + startOffset) % samples].clone());
 let geometricLength = 0;
 for (let i = 0; i < samples; i++) {
  geometricLength += path[i].distanceTo(path[(i + 1) % samples]);
 }
-const worldScale = 20800 / geometricLength;
+const worldScale = selectedTrack.length / geometricLength;
 path.forEach((point) => point.multiplyScalar(worldScale));
-const trackLength = 20800;
+const trackLength = selectedTrack.length;
 
 function elevationProfile(t) {
+  const { base, long, medium, short, ripple, crest: crestHeight, dip: dipDepth, rise } = selectedTrack.elevation;
   const wave = (cycles, phase, amplitude) => Math.sin(t * Math.PI * 2 * cycles + phase) * amplitude;
   const bell = (center, width) => {
     const wrapped = Math.abs(((t - center + 0.5) % 1 + 1) % 1 - 0.5);
     return Math.exp(-((wrapped / width) ** 2));
   };
-  const crest = bell(0.19, 0.022) * 14;
-  const dip = bell(0.47, 0.035) * 12;
-  const finalRise = bell(0.82, 0.05) * 10;
-  return 24 + wave(1, 0.35, 25) + wave(4, 1.1, 11) + wave(11, 2.4, 3.4) + wave(27, 0.2, 1.2) + crest - dip + finalRise;
+  const crest = bell(0.19, 0.022) * crestHeight;
+  const dip = bell(0.47, 0.035) * dipDepth;
+  const finalRise = bell(0.82, 0.05) * rise;
+  return base + wave(1, 0.35, long) + wave(4, 1.1, medium) + wave(11, 2.4, short) + wave(27, 0.2, ripple) + crest - dip + finalRise;
 }
 
 path.forEach((point, index) => {
@@ -109,7 +122,7 @@ function computeFrameAt(index) {
   const angleDelta = Math.atan2(Math.sin(afterHeading - beforeHeading), Math.cos(afterHeading - beforeHeading));
   const horizontalDistance = Math.hypot(after.x - before.x, after.z - before.z);
   const curvature = horizontalDistance > 0 ? angleDelta / horizontalDistance : 0;
-  const bankAngle = THREE.MathUtils.clamp(-Math.atan(curvature * 52), -0.26, 0.26);
+  const bankAngle = THREE.MathUtils.clamp(-Math.atan(curvature * selectedTrack.banking), -0.4, 0.4);
   const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize().applyAxisAngle(tangent, bankAngle);
   const up = new THREE.Vector3().crossVectors(normal, tangent).normalize();
   return { point, tangent, normal, up, y: point.y, curvature, bankAngle };
@@ -277,6 +290,39 @@ crownMeshes.forEach((mesh, index) => {
   scene.add(mesh);
 });
 
+const trackWorldObjects = scene.children.filter((child) => child.isMesh || child.isInstancedMesh);
+const garageEnvironment = new THREE.Group();
+const garageFloorMat = new THREE.MeshStandardMaterial({ color: 0x202723, metalness: 0.28, roughness: 0.72 });
+const garageWallMat = new THREE.MeshStandardMaterial({ color: 0x353c38, metalness: 0.18, roughness: 0.82 });
+const garageAccentMat = new THREE.MeshStandardMaterial({ color: 0xd5ff39, emissive: 0x42520d, emissiveIntensity: 0.35, roughness: 0.5 });
+const garageFloor = new THREE.Mesh(new THREE.PlaneGeometry(34, 30), garageFloorMat);
+garageFloor.rotation.x = -Math.PI / 2;
+garageFloor.position.y = -0.65;
+garageFloor.receiveShadow = true;
+garageEnvironment.add(garageFloor);
+const garageBackWall = new THREE.Mesh(new THREE.BoxGeometry(34, 10, 0.7), garageWallMat);
+garageBackWall.position.set(0, 4.3, -13);
+garageEnvironment.add(garageBackWall);
+for (const x of [-16.5, 16.5]) {
+  const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.7, 10, 26), garageWallMat);
+  sideWall.position.set(x, 4.3, 0);
+  garageEnvironment.add(sideWall);
+}
+const liftBase = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 5.2, 0.3, 64), garageAccentMat);
+liftBase.position.y = -0.42;
+garageEnvironment.add(liftBase);
+const displayPad = new THREE.Mesh(new THREE.CylinderGeometry(4.95, 4.95, 0.35, 64), garageFloorMat);
+displayPad.position.y = -0.22;
+garageEnvironment.add(displayPad);
+const lightStripMat = new THREE.MeshStandardMaterial({ color: 0xf0f0d7, emissive: 0xdde8c2, emissiveIntensity: 1.4 });
+for (const x of [-9, -3, 3, 9]) {
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.09, 8), lightStripMat);
+  strip.position.set(x, 9.2, -4);
+  garageEnvironment.add(strip);
+}
+scene.add(garageEnvironment);
+garageEnvironment.visible = true;
+
 const car = new THREE.Group();
 scene.add(car);
 const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd8dbd4, metalness: 0.68, roughness: 0.26, side: THREE.DoubleSide });
@@ -287,18 +333,6 @@ const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f0e9, emissive: 0x4
 const rubberMat = new THREE.MeshStandardMaterial({ color: 0x101212, roughness: 0.94 });
 const rimMat = new THREE.MeshStandardMaterial({ color: 0xa9aea9, metalness: 0.82, roughness: 0.24 });
 const grilleMat = new THREE.MeshStandardMaterial({ color: 0x090c0c, roughness: 0.72 });
-const modelProfiles = {
-  '911': { name: '911 rear-engine coupe', length: 1, roofHeight: 1, cabinWidth: 0.72, cabinLength: 0.82, cabinZ: -0.02, wheelbase: 1.36, track: 1.08, widths: [0.7, 0.92, 1, 0.98, 0.95, 1.08, 0.98, 0.72], nose: 'round', grille: 'wide', tail: 'lightbar', side: '911-intake', wing: 'swan' },
-  'm4': { name: 'M4 GT coupe', length: 1.04, roofHeight: 0.98, cabinWidth: 0.76, cabinLength: 0.88, cabinZ: -0.08, wheelbase: 1.4, track: 1.1, widths: [0.78, 0.96, 1.04, 1.02, 0.98, 1.04, 0.96, 0.76], nose: 'angular', grille: 'kidney', tail: 'led-l', side: 'vent', wing: 'gt' },
-  'amg': { name: 'AMG long-nose GT', length: 1.1, roofHeight: 0.94, cabinWidth: 0.73, cabinLength: 0.78, cabinZ: -0.18, wheelbase: 1.45, track: 1.12, widths: [0.75, 0.93, 1.04, 1.04, 0.98, 1.04, 0.96, 0.75], nose: 'swept', grille: 'panamericana', tail: 'bar', side: 'gill', wing: 'gt' },
-  'cayman': { name: 'Cayman mid-engine coupe', length: 0.95, roofHeight: 0.96, cabinWidth: 0.72, cabinLength: 0.88, cabinZ: 0.12, wheelbase: 1.28, track: 1.04, widths: [0.66, 0.9, 0.99, 0.99, 0.95, 1.02, 0.9, 0.68], nose: 'round', grille: 'triple', tail: 'bar', side: 'mid-intake', wing: 'swan' },
-  'gr86': { name: 'GR86 compact coupe', length: 0.92, roofHeight: 0.9, cabinWidth: 0.7, cabinLength: 0.85, cabinZ: 0.04, wheelbase: 1.25, track: 1.02, widths: [0.64, 0.88, 0.96, 0.96, 0.92, 0.98, 0.85, 0.63], nose: 'swept', grille: 'hex', tail: 'boomerang', side: 'vent', wing: 'cup' },
-  'civic': { name: 'Civic hot hatch', length: 0.94, roofHeight: 1.11, cabinWidth: 0.76, cabinLength: 1.1, cabinZ: 0.22, wheelbase: 1.28, track: 1.04, widths: [0.82, 0.96, 0.98, 0.98, 0.96, 1, 0.98, 0.86], nose: 'angular', grille: 'hex', tail: 'civic-c', side: 'skirt', wing: 'hatch' },
-  'gtr': { name: 'GT-R wide-body supercar', length: 1.05, roofHeight: 0.84, cabinWidth: 0.78, cabinLength: 0.78, cabinZ: 0.02, wheelbase: 1.42, track: 1.16, widths: [0.82, 1.04, 1.12, 1.12, 1.09, 1.12, 1.02, 0.82], nose: 'gtr', grille: 'wide', tail: 'quad-round', side: 'gtr-intake', wing: 'gt' },
-  'mustang': { name: 'Mustang long-hood fastback', length: 1.12, roofHeight: 0.9, cabinWidth: 0.76, cabinLength: 0.82, cabinZ: -0.17, wheelbase: 1.48, track: 1.14, widths: [0.78, 0.96, 1.06, 1.05, 0.99, 1.05, 1, 0.8], nose: 'mustang', grille: 'mustang', tail: 'tri-bar', side: 'mustang-scoop', wing: 'gt' },
-  'm3': { name: 'M3 four-door sport sedan', length: 1.1, roofHeight: 1.06, cabinWidth: 0.78, cabinLength: 1.1, cabinZ: 0.04, wheelbase: 1.45, track: 1.1, widths: [0.78, 0.98, 1.04, 1.03, 1, 1.05, 0.97, 0.77], nose: 'angular', grille: 'kidney-tall', tail: 'led-l', side: 'four-door', wing: 'lip' }
-};
-
 function createCarShell(modelId) {
   const profile = modelProfiles[modelId] ?? modelProfiles['911'];
   const [nose, frontArch, frontDoor, center, rearDoor, rearArch, tail, rearClip] = profile.widths;
@@ -601,25 +635,17 @@ for (let i = 0; i < 80; i++) {
   scene.add(sign);
 }
 
-const corners = [
+const nordschleifeCorners = [
   ['HATZENBACH', 0.015], ['QUERENBACH', 0.055], ['FLUGPLATZ', 0.092], ['SCHWEDENKREUZ', 0.14],
   ['AREMBERG', 0.18], ['FUCHSRÖHRE', 0.23], ['ADENAUER FORST', 0.285], ['METZGESFELD', 0.34],
   ['KALLENHARD', 0.39], ['WEHRSEIFEN', 0.44], ['BREIDSCHEID', 0.49], ['EX-MÜHLE', 0.54],
   ['BERGWERK', 0.59], ['KLOSTERTAL', 0.65], ['HOHE ACHT', 0.7], ['WIPPERMANN', 0.75],
   ['BRÜNNCHEN', 0.8], ['PFLANZGARTEN', 0.84], ['SCHWALBENSCHWANZ', 0.89], ['DOTTTINGER HÖHE', 0.94]
 ];
+const corners = selectedTrackId === 'nordschleife'
+  ? nordschleifeCorners
+  : Array.from({ length: 14 }, (_, index) => [`${selectedTrack.name.split(' ')[0].toUpperCase()} TURN ${index + 1}`, index / 14]);
 
-const vehicles = {
-  '911-gt3': { name: 'PORSCHE 911 GT3', className: 'GT3', color: 0xd8dbd4, model: '911', maxSpeed: 92, acceleration: 8.6, braking: 13.5, maxLateralG: 1.35, mass: 1430, frontWeight: 0.42, steeringLock: 0.56, power: 510 },
-  'm4-gt3': { name: 'BMW M4 GT3', className: 'GT3', color: 0x174d8c, model: 'm4', maxSpeed: 88, acceleration: 8.2, braking: 13.8, maxLateralG: 1.4, mass: 1400, frontWeight: 0.46, steeringLock: 0.55, power: 500 },
-  'amg-gt3': { name: 'MERCEDES-AMG GT3', className: 'GT3', color: 0x7d1d24, model: 'amg', maxSpeed: 90, acceleration: 8, braking: 14, maxLateralG: 1.32, mass: 1410, frontWeight: 0.45, steeringLock: 0.55, power: 510 },
-  '718-gt4': { name: 'PORSCHE 718 CAYMAN GT4', className: 'GT4', color: 0xd7b42a, model: 'cayman', maxSpeed: 76, acceleration: 6.8, braking: 12, maxLateralG: 1.18, mass: 1370, frontWeight: 0.43, steeringLock: 0.59, power: 420 },
-  'gr86-cup': { name: 'TOYOTA GR86 CUP', className: 'CUP', color: 0xb92823, model: 'gr86', maxSpeed: 66, acceleration: 5.5, braking: 10.5, maxLateralG: 0.98, mass: 1280, frontWeight: 0.53, steeringLock: 0.62, power: 235 },
-  'civic-type-r': { name: 'HONDA CIVIC TYPE R', className: 'TOURING', color: 0x2d844e, model: 'civic', maxSpeed: 72, acceleration: 6.2, braking: 11.5, maxLateralG: 1.08, mass: 1320, frontWeight: 0.61, steeringLock: 0.62, power: 315 },
-  'nissan-gt-r': { name: 'NISSAN GT-R NISMO', className: 'GT3', color: 0x48515a, model: 'gtr', maxSpeed: 96, acceleration: 8.8, braking: 14, maxLateralG: 1.36, mass: 1570, frontWeight: 0.54, steeringLock: 0.52, power: 600 },
-  'mustang-gt4': { name: 'FORD MUSTANG DARK HORSE', className: 'GT4', color: 0x245792, model: 'mustang', maxSpeed: 82, acceleration: 7.3, braking: 12.4, maxLateralG: 1.1, mass: 1660, frontWeight: 0.54, steeringLock: 0.53, power: 500 },
-  'm3-sedan': { name: 'BMW M3 COMPETITION', className: 'TOURING', color: 0x86263c, model: 'm3', maxSpeed: 84, acceleration: 7.6, braking: 12.8, maxLateralG: 1.16, mass: 1580, frontWeight: 0.51, steeringLock: 0.55, power: 510 }
-};
 const engines = {
   'i4-2.0': { name: '2.0L Inline-4', power: 200, mass: 145, cost: 0 },
   'i4-2.5': { name: '2.5L Inline-4', power: 245, mass: 165, cost: 3500 },
@@ -672,9 +698,9 @@ const tuneSpecs = [
 ];
 const defaultTune = Object.fromEntries(tuneSpecs.map(({ key, value }) => [key, value]));
 
-function normalizeTune(savedTune = {}) {
+function normalizeTune(savedTune = {}, factoryTune = defaultTune) {
   return Object.fromEntries(tuneSpecs.map((spec) => {
-    const raw = Number(savedTune?.[spec.key]);
+    const raw = Number(savedTune?.[spec.key] ?? factoryTune?.[spec.key] ?? spec.value);
     const value = Number.isFinite(raw) ? THREE.MathUtils.clamp(raw, spec.min, spec.max) : spec.value;
     const steps = Math.round((value - spec.min) / spec.step);
     return [spec.key, Number((spec.min + steps * spec.step).toFixed(4))];
@@ -745,16 +771,6 @@ function previewTune() {
   applyTuneButton.disabled = cost === 0 || cost > garageState.credits;
 }
 
-const dealershipPrices = {
-  'm4-gt3': 165000, 'amg-gt3': 172000, '718-gt4': 92000, 'gr86-cup': 52000,
-  'civic-type-r': 43000, 'nissan-gt-r': 185000, 'mustang-gt4': 88000, 'm3-sedan': 96000
-};
-const junkyardListings = [
-  { id: 'civic-type-r', price: 11500, condition: 45, description: 'Salvage title · tired turbo · worn suspension' },
-  { id: 'm3-sedan', price: 18500, condition: 58, description: 'Track-day shell · knocks under load · rough panels' },
-  { id: 'mustang-gt4', price: 22000, condition: 39, description: 'Flood of oil leaks · tired brakes · project car' },
-  { id: 'nissan-gt-r', price: 39000, condition: 32, description: 'High-mileage AWD · boost leak · needs a rebuild' }
-];
 let vehicle = vehicles['911-gt3'];
 let garageState;
 try {
@@ -776,9 +792,9 @@ garageState.cars = garageState.cars
     return {
       id: carState.id,
       condition: THREE.MathUtils.clamp(Number.isFinite(condition) ? condition : 100, 1, 100),
-      engine: engines[carState.engine] ? carState.engine : 'i4-2.0',
-      induction: inductions[carState.induction] ? carState.induction : 'na',
-      tune: normalizeTune(carState.tune)
+      engine: engines[carState.engine] ? carState.engine : vehicles[carState.id].stockEngine,
+      induction: inductions[carState.induction] ? carState.induction : vehicles[carState.id].stockInduction,
+      tune: normalizeTune(carState.tune, { ...defaultTune, ...vehicles[carState.id].factoryTune })
     };
   });
 const savedCredits = Number(garageState.credits);
@@ -884,12 +900,11 @@ function refreshGarage() {
   installEngineButton.disabled = requestedEngine === activeGarageCar.engine && requestedInduction === activeGarageCar.induction || installCost > garageState.credits;
   conditionElement.textContent = `CONDITION ${activeGarageCar.condition}%`;
   raceConditionElement.textContent = `CAR ${Math.floor(activeGarageCar.condition)}%`;
-  const needsRepair = activeGarageCar.condition < 90;
-  repairButton.classList.toggle('hidden', !needsRepair);
+  repairButton.classList.toggle('hidden', activeGarageCar.condition >= 100);
   repairButton.textContent = `RESTORE TO 100% · €${repairCost(activeGarageCar).toLocaleString('en-US')}`;
   repairButton.disabled = repairCost(activeGarageCar) > garageState.credits;
-  document.querySelector('#start-button').disabled = needsRepair;
-  document.querySelector('#start-button').querySelector('span').textContent = needsRepair ? 'REPAIR TO RACE' : 'START YOUR LAP';
+  document.querySelector('#start-button').disabled = false;
+  document.querySelector('#start-button').querySelector('span').textContent = 'START YOUR LAP';
   carLabel.textContent = vehicle.name;
   classLabel.textContent = vehicle.className;
   for (const spec of tuneSpecs) {
@@ -903,11 +918,14 @@ function refreshGarage() {
 function renderMarket(view) {
   const junkyard = view === 'junkyard';
   marketDescription.textContent = junkyard
-    ? 'Cheap salvage cars. Buy one, repair it in your garage, then take it racing.'
+    ? 'Cheap salvage cars. Race them as-is, or restore them to improve condition and performance.'
     : 'Factory-fresh machines, fully serviced and ready to race.';
   const listings = junkyard
     ? junkyardListings.map((listing) => ({ ...listing, price: listing.price, used: true }))
-    : Object.entries({ '911-gt3': 178000, ...dealershipPrices }).map(([id, price]) => ({ id, price, condition: 100, used: false, description: 'Factory fresh · full service history · race ready' }));
+    : Object.entries(dealershipPrices).map(([id, price]) => ({
+      id, price, condition: 100, used: false,
+      description: `${vehicles[id].className} · ${vehicles[id].power} hp · ${engines[vehicles[id].stockEngine].name}`
+    }));
   marketList.replaceChildren(...listings.map((listing) => {
     const definition = vehicles[listing.id];
     const owned = garageState.cars.some((carState) => carState.id === listing.id);
@@ -962,6 +980,8 @@ let raceFinished = false;
 let crashContact = false;
 let currentGear = 1;
 let cameraMode = 0;
+let garageMode = true;
+let garageOrbit = { yaw: 0.62, pitch: 0.12, distance: 9.5 };
 let elapsed = 0;
 const savedBestLap = localStorage.getItem('nordschleife-best-lap');
 let bestLap = savedBestLap === null ? Number.NaN : Number(savedBestLap);
@@ -1162,6 +1182,17 @@ function placeCar(point, dt) {
 }
 
 function updateCamera(dt, point) {
+  if (garageMode) {
+    const target = car.position;
+    const horizontal = Math.cos(garageOrbit.pitch) * garageOrbit.distance;
+    camera.position.set(
+      target.x + Math.sin(garageOrbit.yaw) * horizontal,
+      target.y + 2.4 + Math.sin(garageOrbit.pitch) * garageOrbit.distance,
+      target.z + Math.cos(garageOrbit.yaw) * horizontal
+    );
+    camera.lookAt(target.x, target.y + 0.85, target.z);
+    return;
+  }
   const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
   const forward = new THREE.Vector3(
     Math.sin(heading) * Math.cos(grade),
@@ -1182,6 +1213,18 @@ function updateCamera(dt, point) {
     car.position.y + (cameraMode === 2 ? 1.25 : 0.9),
     car.position.z + forward.z * lookAhead
   );
+}
+
+function setGarageMode(enabled) {
+  garageMode = enabled;
+  document.body.classList.toggle('garage-mode', enabled);
+  garageEnvironment.visible = enabled;
+  trackWorldObjects.forEach((object) => { object.visible = !enabled; });
+  if (enabled) {
+    car.position.set(0, 0.02 + (activeGarageCar.tune.rideHeight - 100) * 0.0015, 0);
+    car.rotation.set(0, 0.38, 0);
+    cameraMode = 0;
+  }
 }
 
 function update(dt) {
@@ -1348,7 +1391,7 @@ function update(dt) {
       gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + rpm * 0.0000014 : 0, audioContext.currentTime, 0.08);
     }
   }
-  placeCar(point, dt);
+  if (!garageMode) placeCar(point, dt);
   updateCamera(dt, point);
   const kmh = Math.round(Math.abs(speed) * 3.6);
   speedElement.textContent = String(kmh).padStart(3, '0');
@@ -1440,25 +1483,21 @@ marketList.addEventListener('click', (event) => {
   const used = button.dataset.used === 'true';
   const listing = used ? junkyardListings.find((item) => item.id === id) : { price: dealershipPrices[id] ?? 178000, condition: 100 };
   if (!listing || garageState.credits < listing.price || garageState.cars.some((carState) => carState.id === id)) return;
-  const stockEngine = {
-    '911-gt3': 'i6-3.0', 'm4-gt3': 'i6-3.0', 'amg-gt3': 'v8-5.0', '718-gt4': 'i4-2.5',
-    'gr86-cup': 'i4-2.0', 'civic-type-r': 'i4-2.0', 'nissan-gt-r': 'vr6-3.2',
-    'mustang-gt4': 'v8-5.0', 'm3-sedan': 'i6-3.0'
-  };
+  const definition = vehicles[id];
   garageState.credits -= listing.price;
   const newCar = {
     id,
     condition: listing.condition,
-    engine: stockEngine[id],
-    induction: id === 'nissan-gt-r' ? 'turbo' : 'na',
-    tune: { ...defaultTune }
+    engine: definition.stockEngine,
+    induction: definition.stockInduction,
+    tune: normalizeTune(undefined, { ...defaultTune, ...definition.factoryTune })
   };
   garageState.cars.push(newCar);
   garageState.activeCar = id;
   refreshGarage();
   if (used && newCar.condition < 90) {
     setGarageView('race');
-    showToast('PROJECT CAR ACQUIRED · REPAIR IT TO RACE');
+    showToast('PROJECT CAR ACQUIRED · RACE NOW OR REPAIR FOR PERFORMANCE');
   } else {
     renderMarket(document.querySelector('[data-garage-view].active')?.dataset.garageView);
     showToast('NEW CAR ADDED TO YOUR GARAGE');
@@ -1466,10 +1505,6 @@ marketList.addEventListener('click', (event) => {
 });
 
 document.querySelector('#start-button').addEventListener('click', () => {
-  if (activeGarageCar.condition < 90) {
-    showToast('REPAIR YOUR CAR BEFORE RACING');
-    return;
-  }
   updateVehicleStats();
   raceDistance = 0;
   raceRouteDistance = 0;
@@ -1505,6 +1540,7 @@ document.querySelector('#start-button').addEventListener('click', () => {
     startPoint.y + 0.9,
     playerPosition.z + startForward.z * 14
   );
+  setGarageMode(false);
   startScreen.classList.add('hidden');
   lapStarted = true;
   startEngineAudio();
@@ -1522,6 +1558,12 @@ document.querySelector('#finish-button').addEventListener('click', () => {
   racePositionElement.textContent = 'FREE DRIVE';
   keys.clear();
   clock.getDelta();
+  setGarageMode(true);
+});
+
+trackSelect.addEventListener('change', () => {
+  localStorage.setItem('nordschleife-track', trackSelect.value);
+  location.reload();
 });
 
 createTuningControls();
@@ -1550,6 +1592,25 @@ window.addEventListener('keydown', (event) => {
 });
 window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur', () => keys.clear());
+let garagePointerId = null;
+let lastGaragePointerX = 0;
+window.addEventListener('pointerdown', (event) => {
+  if (!garageMode || event.target.closest('button, input, select, label')) return;
+  garagePointerId = event.pointerId;
+  lastGaragePointerX = event.clientX;
+});
+window.addEventListener('pointermove', (event) => {
+  if (garagePointerId !== event.pointerId) return;
+  garageOrbit.yaw += (event.clientX - lastGaragePointerX) * 0.012;
+  lastGaragePointerX = event.clientX;
+});
+window.addEventListener('pointerup', (event) => {
+  if (garagePointerId === event.pointerId) garagePointerId = null;
+});
+window.addEventListener('wheel', (event) => {
+  if (!garageMode || event.target.closest('button, input, select, label')) return;
+  garageOrbit.distance = THREE.MathUtils.clamp(garageOrbit.distance + event.deltaY * 0.008, 5.5, 15);
+});
 window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -1557,7 +1618,9 @@ window.addEventListener('resize', () => {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.4));
 });
 
-placeCar(projectToTrack(playerPosition), 0);
+car.position.set(0, 0.02, 0);
+car.rotation.y = 0.38;
+setGarageMode(true);
 drawMap();
 renderer.render(scene, camera);
 function animate() {

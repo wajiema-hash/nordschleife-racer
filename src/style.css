@@ -118,3 +118,25 @@ h1 em{font-style:normal;color:var(--acid)}
 .finish-screen .start-button{min-width:240px}
 button:disabled{opacity:.48;cursor:not-allowed}
 @media(max-width:760px){.start-screen{align-items:flex-start}.start-copy{width:84vw;margin:74px 0 0 8vw;padding-bottom:75px}.start-copy h1{font-size:62px}.market-panel{max-height:32vh}.market-list{grid-template-columns:1fr 1fr}.start-meta{font-size:6px;gap:5px}.controls-hint{width:calc(100vw - 20px);justify-content:center;flex-wrap:wrap;white-space:normal;bottom:8px;font-size:6px}.controls-hint span{margin:0 3px}.controls-hint i{margin:0 3px}#tuning-controls{max-height:190px}}
+.garage-mode .hud,.garage-mode .corner-note,.garage-mode .controls-hint{display:none}
+.garage-mode .start-screen{background:linear-gradient(90deg,rgba(8,12,8,.88) 0%,rgba(8,12,8,.64) 27%,rgba(8,12,8,.08) 57%,rgba(8,12,8,.12) 100%)}
+.garage-mode .start-copy{width:min(360px,31vw);max-height:92vh;overflow-y:auto;margin:4vh 0 3vh 3vw;padding:16px;background:rgba(9,13,10,.64);border:1px solid rgba(255,255,255,.13);backdrop-filter:blur(8px)}
+.garage-mode .start-copy h1{font-size:clamp(48px,5vw,70px);margin:16px 0}
+.garage-mode .start-copy>p{font-size:11px}
+.garage-mode .tuning-panel{position:fixed;z-index:5;top:104px;right:3vw;width:min(410px,35vw);max-height:calc(100vh - 120px);overflow:auto;margin:0;padding:16px;background:rgba(9,13,10,.83);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(12px)}
+.garage-mode #tuning-controls{max-height:calc(100vh - 285px)}
+.garage-mode .track-stamp{display:none}
+.garage-mode .garage-tabs{margin-top:8px}
+.garage-mode .garage-controls{margin-bottom:8px}
+.garage-mode .garage-controls label{font-size:7px}
+.garage-mode .garage-controls select{height:33px;font-size:8px}
+.garage-mode .start-button{height:42px}
+.garage-mode .market-panel{max-height:76vh}
+@media(max-width:760px){
+  .garage-mode .start-screen{display:block;overflow:auto}
+  .garage-mode .start-copy{width:calc(100vw - 28px);max-height:none;margin:70px 14px 0;padding:14px}
+  .garage-mode .start-copy h1{font-size:48px}
+  .garage-mode .tuning-panel{position:relative;top:auto;right:auto;width:auto;max-height:none;margin:10px 0 0;padding:12px}
+  .garage-mode #tuning-controls{max-height:210px}
+  .garage-mode .start-meta{margin-bottom:12px}
+}

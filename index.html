@@ -28,7 +28,7 @@
           <div class="lap-card"><span class="eyebrow">LAP TIME</span><strong id="lap-time">00:00.000</strong><span class="lap-sub">BEST <b id="best-time">—:—.---</b></span></div>
         </div>
         <div class="hud-right">
-          <div class="sector-card"><span class="eyebrow">CLASS <i id="class-label">GT3</i></span><strong id="race-position">FREE DRIVE</strong><span><b id="race-condition">CAR 100%</b> <i>·</i> 20.8 KM <i>·</i> 73 TURNS</span></div>
+          <div class="sector-card"><span class="eyebrow">CLASS <i id="class-label">GT3</i></span><strong id="race-position">FREE DRIVE</strong><span><b id="race-condition">CAR 100%</b> <i>·</i> <b id="track-length">20.8 KM</b> <i>·</i> <b id="track-turns">73 TURNS</b></span></div>
           <div class="map-card"><canvas id="minimap" width="220" height="160"></canvas><span class="map-label">TRACK MAP <i>●</i></span></div>
         </div>
       </section>
@@ -57,6 +57,16 @@
                   <option value="0">Free drive</option>
                   <option value="3">3 cars</option>
                   <option value="6" selected>6 cars</option>
+                </select>
+              </label>
+            </div>
+            <div class="garage-controls">
+              <label>TRACK
+                <select id="track-select">
+                  <option value="nordschleife">Nürburgring Nordschleife · 20.8 km</option>
+                  <option value="alpine">Alpine Ring · 8.4 km</option>
+                  <option value="coast">Coastal Grand Prix · 12.6 km</option>
+                  <option value="highlands">Highlands Sprint · 5.9 km</option>
                 </select>
               </label>
             </div>
@@ -100,7 +110,7 @@
             <div class="market-list" id="market-list"></div>
           </section>
         </div>
-        <div class="track-stamp"><span>50°20'09.0"N<br />6°56'39.0"E</span><b>NÜRBURG<br />GERMANY</b><i>EST. 1927</i></div>
+        <div class="track-stamp"><span>50°20'09.0"N<br />6°56'39.0"E</span><b id="track-stamp-name">NÜRBURGRING<br />GERMANY</b><i id="track-stamp-length">EST. 1927 · 20.8 KM</i></div>
       </div>
       <div class="pause-screen hidden" id="pause-screen"><div class="overline"><span></span> SESSION PAUSED</div><h2>TAKE A BREATH.</h2><p>Press <kbd>ESC</kbd> to get back on track.</p></div>
       <div class="finish-screen hidden" id="finish-screen" role="dialog" aria-modal="true" aria-labelledby="finish-title">
