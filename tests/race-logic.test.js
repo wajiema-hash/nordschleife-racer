@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { updateStartGate } from '../src/race-logic.js';
+import { selectRivalEntries, updateStartGate } from '../src/race-logic.js';
 
 const crossing = {
   previousDistance: -2,
@@ -43,4 +43,11 @@ test('reverse, off-line, and wrong-way crossings do not finish a lap', () => {
   ]) {
     assert.equal(updateStartGate({ armed: true }, { ...crossing, ...overrides }).crossed, false);
   }
+});
+
+test('race grids exclude the player and do not duplicate available class cars', () => {
+  const entries = [['player', {}], ['rival-a', {}], ['rival-b', {}], ['rival-c', {}], ['rival-d', {}]];
+  const rivals = selectRivalEntries(entries, 'player', 5);
+  assert.deepEqual(rivals.map(([id]) => id), ['rival-a', 'rival-b', 'rival-c', 'rival-d']);
+  assert.deepEqual(selectRivalEntries(entries, 'player', 2).map(([id]) => id), ['rival-a', 'rival-b']);
 });

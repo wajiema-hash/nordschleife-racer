@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { dealershipPrices, junkyardListings, modelProfiles, vehicles } from './car-catalog.js';
 import { tracks } from './track-layout.js';
-import { updateStartGate } from './race-logic.js';
+import { selectRivalEntries, updateStartGate } from './race-logic.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -32,6 +32,10 @@ const raceSetup = document.querySelector('#race-setup');
 const marketPanel = document.querySelector('#market-panel');
 const marketList = document.querySelector('#market-list');
 const marketDescription = document.querySelector('#market-description');
+const marketSearch = document.querySelector('#market-search');
+const marketClassFilter = document.querySelector('#market-class-filter');
+const marketResultCount = document.querySelector('#market-result-count');
+const marketEmpty = document.querySelector('#market-empty');
 const lapElement = document.querySelector('#lap-time');
 const bestElement = document.querySelector('#best-time');
 const gearElement = document.querySelector('#gear');
@@ -580,29 +584,37 @@ function buildCarModel(parent, paint, modelId = '911') {
 
 let wheelMeshes = buildCarModel(car, bodyMat, '911');
 
-function createRival(index, count) {
+function createRival(index, count, rivalId, rivalVehicle) {
   const group = new THREE.Group();
   const color = [0x1767a6, 0xd13826, 0xe6e1d3, 0x4c6c47, 0x8e3f77, 0xc28b27][index % 6];
   const rivalBody = new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.35, side: THREE.DoubleSide });
-  const classEntries = Object.entries(vehicles).filter(([, rivalVehicle]) => rivalVehicle.className === vehicle.className);
-  const [rivalId, rivalVehicle] = classEntries[(index + 1) % classEntries.length] ?? Object.entries(vehicles)[index % Object.keys(vehicles).length];
   const wheels = buildCarModel(group, rivalBody, rivalVehicle.model);
   scene.add(group);
   const distance = (index - (count - 1) / 2) * 11;
   const lane = index % 2 === 0 ? -3.1 : 3.1;
   const pace = Math.min(vehicle.maxSpeed * (0.94 + random() * 0.13), rivalVehicle.maxSpeed * (1.01 + random() * 0.04));
-  return { group, wheels, distance, lane, speed: 0, targetSpeed: pace, carId: rivalId };
+  return { group, wheels, material: rivalBody, distance, lane, speed: 0, acceleration: rivalVehicle.acceleration, targetSpeed: pace, carId: rivalId };
+}
+
+function disposeRival(rival) {
+  scene.remove(rival.group);
+  rival.group.traverse((object) => object.geometry?.dispose());
+  rival.material.dispose();
 }
 
 function setGrid() {
-  rivals.forEach(({ group }) => scene.remove(group));
-  const count = Number(opponentSelect.value);
-  rivals = Array.from({ length: count }, (_, index) => createRival(index, count));
+  rivals.forEach(disposeRival);
+  const classEntries = Object.entries(vehicles).filter(([, rivalVehicle]) => rivalVehicle.className === vehicle.className);
+  const requestedRivals = Math.max(0, Number(opponentSelect.value) - 1);
+  const rivalEntries = selectRivalEntries(classEntries, activeGarageCar.id, requestedRivals);
+  rivals = rivalEntries.map(([rivalId, rivalVehicle], index) =>
+    createRival(index, rivalEntries.length, rivalId, rivalVehicle)
+  );
 }
 
 function updateRivals(dt) {
   for (const rival of rivals) {
-    rival.speed = Math.min(rival.targetSpeed, rival.speed + vehicle.acceleration * 0.65 * dt);
+    rival.speed = Math.min(rival.targetSpeed, rival.speed + rival.acceleration * 0.65 * dt);
     rival.distance += rival.speed * dt;
     const pose = pointAtProgress(rival.distance / trackLength);
     rival.group.position.set(
@@ -882,6 +894,20 @@ function refreshGarage() {
   activeGarageCar = garageState.cars.find((carState) => carState.id === garageState.activeCar) ?? garageState.cars[0];
   if (!activeGarageCar) return;
   updateVehicleStats();
+  const classSize = Object.values(vehicles).filter(({ className }) => className === vehicle.className).length;
+  for (const option of opponentSelect.options) {
+    const gridSize = Number(option.value);
+    const limited = gridSize > classSize;
+    option.disabled = limited;
+    option.textContent = gridSize === 0 ? 'Free drive' : `${gridSize} cars${limited ? ' · CLASS LIMIT' : ''}`;
+  }
+  if (Number(opponentSelect.value) > classSize) {
+    const availableGridSize = [...opponentSelect.options]
+      .map(({ value }) => Number(value))
+      .filter((size) => size > 0 && size <= classSize)
+      .sort((a, b) => b - a)[0] ?? 0;
+    opponentSelect.value = String(availableGridSize);
+  }
   creditsElement.textContent = garageState.credits.toLocaleString('en-US');
   carSelect.replaceChildren(...garageState.cars.map((carState) => {
     const option = document.createElement('option');
@@ -926,7 +952,16 @@ function renderMarket(view) {
       id, price, condition: 100, used: false,
       description: `${vehicles[id].className} · ${vehicles[id].power} hp · ${engines[vehicles[id].stockEngine].name}`
     }));
-  marketList.replaceChildren(...listings.map((listing) => {
+  const searchTerm = marketSearch.value.trim().toLocaleLowerCase();
+  const classFilter = marketClassFilter.value;
+  const filteredListings = listings.filter((listing) => {
+    const definition = vehicles[listing.id];
+    const text = `${definition.name} ${definition.className} ${listing.description}`.toLocaleLowerCase();
+    return (!classFilter || definition.className === classFilter) && (!searchTerm || text.includes(searchTerm));
+  });
+  marketResultCount.textContent = `SHOWING ${filteredListings.length} OF ${listings.length} CARS`;
+  marketEmpty.classList.toggle('hidden', filteredListings.length > 0);
+  marketList.replaceChildren(...filteredListings.map((listing) => {
     const definition = vehicles[listing.id];
     const owned = garageState.cars.some((carState) => carState.id === listing.id);
     const affordable = garageState.credits >= listing.price;
@@ -949,7 +984,17 @@ function renderMarket(view) {
   }));
 }
 
+const classFilterOptions = [...new Set(Object.values(vehicles).map(({ className }) => className))].sort();
+for (const className of classFilterOptions) {
+  const option = document.createElement('option');
+  option.value = className;
+  option.textContent = className;
+  marketClassFilter.append(option);
+}
+let garageView = 'race';
+
 function setGarageView(view) {
+  garageView = view;
   const marketView = view === 'dealership' || view === 'junkyard';
   raceSetup.classList.toggle('hidden', marketView);
   marketPanel.classList.toggle('hidden', !marketView);
@@ -1009,7 +1054,13 @@ function startEngineAudio() {
     oscillator.start();
   }
   audioContext.resume();
-  gainNode.gain.setTargetAtTime(soundEnabled ? 0.014 : 0, audioContext.currentTime, 0.08);
+  updateEngineAudio();
+}
+
+function updateEngineAudio() {
+  if (!gainNode || !audioContext) return;
+  const active = soundEnabled && lapStarted && !paused && !raceFinished;
+  gainNode.gain.setTargetAtTime(active ? 0.014 : 0, audioContext.currentTime, 0.08);
 }
 
 function formatTime(seconds) {
@@ -1050,7 +1101,7 @@ function finishRace(lapTime) {
   paused = true;
   raceFinished = true;
   keys.clear();
-  if (gainNode && audioContext) gainNode.gain.setTargetAtTime(0, audioContext.currentTime, 0.1);
+  updateEngineAudio();
 }
 
 function nearestCorner(t) {
@@ -1220,6 +1271,7 @@ function setGarageMode(enabled) {
   document.body.classList.toggle('garage-mode', enabled);
   garageEnvironment.visible = enabled;
   trackWorldObjects.forEach((object) => { object.visible = !enabled; });
+  rivals.forEach(({ group }) => { group.visible = !enabled; });
   if (enabled) {
     car.position.set(0, 0.02 + (activeGarageCar.tune.rideHeight - 100) * 0.0015, 0);
     car.rotation.set(0, 0.38, 0);
@@ -1503,8 +1555,11 @@ marketList.addEventListener('click', (event) => {
     showToast('NEW CAR ADDED TO YOUR GARAGE');
   }
 });
+marketSearch.addEventListener('input', () => renderMarket(garageView));
+marketClassFilter.addEventListener('change', () => renderMarket(garageView));
 
 document.querySelector('#start-button').addEventListener('click', () => {
+  keys.clear();
   updateVehicleStats();
   raceDistance = 0;
   raceRouteDistance = 0;
@@ -1559,6 +1614,7 @@ document.querySelector('#finish-button').addEventListener('click', () => {
   keys.clear();
   clock.getDelta();
   setGarageMode(true);
+  updateEngineAudio();
 });
 
 trackSelect.addEventListener('change', () => {
@@ -1573,19 +1629,23 @@ setGarageView('race');
 document.querySelector('#sound-toggle').addEventListener('click', (event) => {
   soundEnabled = !soundEnabled;
   event.currentTarget.innerHTML = `♫ <span>SOUND ${soundEnabled ? 'ON' : 'OFF'}</span>`;
-  if (gainNode && audioContext) gainNode.gain.setTargetAtTime(soundEnabled ? 0.014 : 0, audioContext.currentTime, 0.08);
+  updateEngineAudio();
 });
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
+  if (event.target instanceof Element && event.target.closest('input, select, textarea, button, a, [contenteditable="true"]')) return;
+  if (event.repeat && (key === 'escape' || key === 'c')) return;
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
-  keys.add(key);
+  if (lapStarted && !paused && !raceFinished) keys.add(key);
   if (key === 'escape' && lapStarted && !raceFinished) {
     paused = !paused;
+    if (paused) keys.clear();
     pauseScreen.classList.toggle('hidden', !paused);
     if (!paused) clock.getDelta();
+    updateEngineAudio();
   }
-  if (key === 'c' && lapStarted) {
+  if (key === 'c' && lapStarted && !paused && !raceFinished) {
     cameraMode = (cameraMode + 1) % 3;
     showToast(['CHASE CAM', 'HIGH CAM', 'CLOSE CAM'][cameraMode]);
   }

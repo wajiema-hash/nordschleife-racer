@@ -20,3 +20,8 @@ export function updateStartGate(state, {
 
   return { armed: crossed ? false : armed, crossed };
 }
+
+export function selectRivalEntries(classEntries, activeCarId, requestedCount) {
+  const count = Number.isFinite(requestedCount) ? Math.max(0, Math.floor(requestedCount)) : 0;
+  return classEntries.filter(([id]) => id !== activeCarId).slice(0, count);
+}

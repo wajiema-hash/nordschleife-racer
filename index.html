@@ -56,6 +56,7 @@
                 <select id="opponent-select">
                   <option value="0">Free drive</option>
                   <option value="3">3 cars</option>
+                  <option value="5">5 cars</option>
                   <option value="6" selected>6 cars</option>
                 </select>
               </label>
@@ -107,6 +108,18 @@
           </section>
           <section class="market-panel hidden" id="market-panel" aria-live="polite">
             <p id="market-description">Select a car for your garage.</p>
+            <div class="market-filters">
+              <label>SEARCH
+                <input id="market-search" type="search" placeholder="CAR OR CLASS" autocomplete="off" />
+              </label>
+              <label>CLASS
+                <select id="market-class-filter">
+                  <option value="">ALL CLASSES</option>
+                </select>
+              </label>
+            </div>
+            <p class="market-result-count" id="market-result-count" aria-live="polite"></p>
+            <p class="market-empty hidden" id="market-empty">No cars match these filters.</p>
             <div class="market-list" id="market-list"></div>
           </section>
         </div>
