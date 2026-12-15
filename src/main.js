@@ -42,7 +42,7 @@ const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 20
 camera.position.set(0, 9, 21);
 
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.4));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -54,7 +54,7 @@ scene.add(new THREE.HemisphereLight(0xe4f1ed, 0x263823, 2.0));
 const sun = new THREE.DirectionalLight(0xffefd4, 3.2);
 sun.position.set(-120, 180, 90);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -260;
 sun.shadow.camera.right = 260;
 sun.shadow.camera.top = 260;
@@ -83,17 +83,41 @@ const worldScale = 20800 / geometricLength;
 path.forEach((point) => point.multiplyScalar(worldScale));
 const trackLength = 20800;
 
-function roadHeight(index) {
-  const t = (index % samples) / samples;
-  return 1.1 + Math.sin(t * Math.PI * 8) * 1.45 + Math.sin(t * Math.PI * 17 + 1) * 0.55;
+function elevationProfile(t) {
+  const wave = (cycles, phase, amplitude) => Math.sin(t * Math.PI * 2 * cycles + phase) * amplitude;
+  const bell = (center, width) => Math.exp(-(((t - center) / width) ** 2));
+  const crest = bell(0.225, 0.025) * 7.5;
+  const dip = bell(0.515, 0.04) * 6;
+  const finalRise = bell(0.88, 0.05) * 5.5;
+  return 16 + wave(2, 0.35, 12) + wave(5, 1.1, 6.5) + wave(13, 2.4, 2.1) + wave(27, 0.2, 0.7) + crest - dip + finalRise;
 }
 
+path.forEach((point, index) => {
+  point.y = elevationProfile(index / samples);
+});
+
+function computeFrameAt(index) {
+  const wrapped = (index % samples + samples) % samples;
+  const point = path[wrapped];
+  const previous = path[(wrapped - 2 + samples) % samples];
+  const next = path[(wrapped + 2) % samples];
+  const before = path[(wrapped - 1 + samples) % samples];
+  const after = path[(wrapped + 1) % samples];
+  const tangent = new THREE.Vector3().subVectors(next, previous).normalize();
+  const beforeHeading = Math.atan2(point.x - before.x, point.z - before.z);
+  const afterHeading = Math.atan2(after.x - point.x, after.z - point.z);
+  const angleDelta = Math.atan2(Math.sin(afterHeading - beforeHeading), Math.cos(afterHeading - beforeHeading));
+  const horizontalDistance = Math.hypot(after.x - before.x, after.z - before.z);
+  const curvature = horizontalDistance > 0 ? angleDelta / horizontalDistance : 0;
+  const bankAngle = THREE.MathUtils.clamp(-Math.atan(curvature * 52), -0.26, 0.26);
+  const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize().applyAxisAngle(tangent, bankAngle);
+  const up = new THREE.Vector3().crossVectors(normal, tangent).normalize();
+  return { point, tangent, normal, up, y: point.y, curvature, bankAngle };
+}
+
+const frameCache = Array.from({ length: samples }, (_, index) => computeFrameAt(index));
 function frameAt(index) {
-  const point = path[index % samples];
-  const next = path[(index + 1) % samples];
-  const tangent = new THREE.Vector3().subVectors(next, point).setY(0).normalize();
-  const normal = new THREE.Vector3(-tangent.z, 0, tangent.x);
-  return { point, tangent, normal, y: roadHeight(index) };
+  return frameCache[(index % samples + samples) % samples];
 }
 
 function makeStrip(width, heightOffset, material, options = {}) {
@@ -103,11 +127,15 @@ function makeStrip(width, heightOffset, material, options = {}) {
   const sides = options.sides ?? 1;
   for (let i = 0; i <= samples; i++) {
     const index = i % samples;
-    const { point, normal, y } = frameAt(index);
+    const { point, normal, up, y } = frameAt(index);
     for (let side = 0; side <= sides; side++) {
       const ratio = side / sides;
       const lateral = (ratio - 0.5) * width;
-      positions.push(point.x + normal.x * lateral, y + heightOffset, point.z + normal.z * lateral);
+      positions.push(
+        point.x + normal.x * lateral + up.x * heightOffset,
+        y + normal.y * lateral + up.y * heightOffset,
+        point.z + normal.z * lateral + up.z * heightOffset
+      );
       uv.push(ratio * 3, i / samples * 80);
     }
   }
@@ -135,10 +163,11 @@ const ground = new THREE.Mesh(
   new THREE.MeshStandardMaterial({ color: 0x3e603d, roughness: 1 })
 );
 ground.rotation.x = -Math.PI / 2;
-ground.position.y = -1;
+ground.position.y = -28;
 ground.receiveShadow = true;
 scene.add(ground);
 
+makeStrip(170, -0.85, new THREE.MeshStandardMaterial({ color: 0x466344, roughness: 1, side: THREE.DoubleSide }));
 makeStrip(35, -0.02, new THREE.MeshStandardMaterial({ color: 0x5e7650, roughness: 1, side: THREE.DoubleSide }));
 makeStrip(18.5, 0.025, new THREE.MeshStandardMaterial({ color: 0x777a76, roughness: 0.92, side: THREE.DoubleSide }));
 
@@ -153,8 +182,12 @@ for (let i = 0; i < samples; i += 4) {
     const positions = [];
     for (const [offsetIndex, lateral] of [[i, center - kerbWidth / 2], [i, center + kerbWidth / 2], [Math.min(i + 4, samples), center - kerbWidth / 2], [Math.min(i + 4, samples), center + kerbWidth / 2]]) {
       const index = offsetIndex % samples;
-      const { point, normal, y } = frameAt(index);
-      positions.push(point.x + normal.x * lateral, y + 0.08, point.z + normal.z * lateral);
+      const { point, normal, up } = frameAt(index);
+      positions.push(
+        point.x + normal.x * lateral + up.x * 0.08,
+        point.y + normal.y * lateral + up.y * 0.08,
+        point.z + normal.z * lateral + up.z * 0.08
+      );
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -171,21 +204,24 @@ const postGeometry = new THREE.BoxGeometry(0.18, 1.05, 0.18);
 const railGeometry = new THREE.BoxGeometry(0.2, 0.19, 3.2);
 const postMesh = new THREE.InstancedMesh(postGeometry, barrierPostMaterial, 1900);
 const railMesh = new THREE.InstancedMesh(railGeometry, barrierMaterial, 1900);
-postMesh.castShadow = true;
-railMesh.castShadow = true;
+postMesh.castShadow = false;
+railMesh.castShadow = false;
 const transform = new THREE.Object3D();
 let postCount = 0;
 let railCount = 0;
 for (let i = 0; i < samples; i += 3) {
-  const { point, normal, tangent, y } = frameAt(i);
+  const { point, normal, up, tangent } = frameAt(i);
+  const basis = new THREE.Matrix4().makeBasis(normal.clone().negate(), up, tangent);
+  transform.quaternion.setFromRotationMatrix(basis);
   for (const sign of [-1, 1]) {
     const x = point.x + normal.x * sign * 12.5;
+    const offsetY = point.y + normal.y * sign * 12.5;
     const z = point.z + normal.z * sign * 12.5;
-    transform.position.set(x, y + 0.48, z);
-    transform.rotation.set(0, Math.atan2(tangent.x, tangent.z), 0);
+    transform.position.set(x, offsetY + up.y * 0.48, z + up.z * 0.48);
+    transform.position.x += up.x * 0.48;
     transform.updateMatrix();
     postMesh.setMatrixAt(postCount++, transform.matrix);
-    transform.position.set(x, y + 0.92, z);
+    transform.position.addScaledVector(up, 0.92 - 0.48);
     transform.scale.set(1, 1, 0.65);
     transform.updateMatrix();
     railMesh.setMatrixAt(railCount++, transform.matrix);
@@ -214,30 +250,30 @@ const random = () => {
   return seed / 4294967296;
 };
 for (let i = 0; i < samples; i += 2) {
-  const { point, normal, y } = frameAt(i);
+  const { point, normal, up } = frameAt(i);
   for (const sign of [-1, 1]) {
     const lateral = sign * (17 + random() * 45);
     const x = point.x + normal.x * lateral;
     const z = point.z + normal.z * lateral;
     const scale = 0.75 + random() * 0.75;
-    transform.position.set(x, y + scale * 1.2 - 0.2, z);
+    transform.position.set(x, point.y + normal.y * lateral + scale * 1.2 - 0.2, z);
     transform.scale.set(scale, scale, scale);
     transform.rotation.set(0, random() * Math.PI, 0);
     transform.updateMatrix();
     trunkMesh.setMatrixAt(treeCount++, transform.matrix);
     const crownIndex = Math.floor(random() * crownMeshes.length);
-    transform.position.y = y + scale * 3.6;
+    transform.position.y = point.y + normal.y * lateral + scale * 3.6;
     transform.updateMatrix();
     crownMeshes[crownIndex].setMatrixAt(crownCounts[crownIndex]++, transform.matrix);
   }
 }
 trunkMesh.count = treeCount;
-trunkMesh.castShadow = true;
-trunkMesh.receiveShadow = true;
+trunkMesh.castShadow = false;
+trunkMesh.receiveShadow = false;
 scene.add(trunkMesh);
 crownMeshes.forEach((mesh, index) => {
   mesh.count = crownCounts[index];
-  mesh.castShadow = true;
+  mesh.castShadow = false;
   scene.add(mesh);
 });
 
@@ -400,7 +436,7 @@ function createRival(index, count) {
   scene.add(group);
   const distance = (index - (count - 1) / 2) * 11;
   const lane = index % 2 === 0 ? -3.1 : 3.1;
-  const pace = vehicle.maxSpeed * (0.88 + random() * 0.16);
+  const pace = Math.min(vehicle.maxSpeed * (0.94 + random() * 0.13), rivalVehicle.maxSpeed * (1.01 + random() * 0.04));
   return { group, wheels, distance, lane, speed: 0, targetSpeed: pace, carId: rivalId };
 }
 
@@ -417,10 +453,14 @@ function updateRivals(dt) {
     const pose = pointAtProgress(rival.distance / trackLength);
     rival.group.position.set(
       pose.point.x + pose.normal.x * rival.lane,
-      pose.y + 0.02,
+      pose.y + pose.normal.y * rival.lane + 0.12,
       pose.point.z + pose.normal.z * rival.lane
     );
-    rival.group.rotation.y = Math.atan2(pose.tangent.x, pose.tangent.z);
+    rival.group.rotation.set(
+      -Math.atan2(pose.tangent.y, Math.hypot(pose.tangent.x, pose.tangent.z)),
+      Math.atan2(pose.tangent.x, pose.tangent.z),
+      pose.bankAngle
+    );
     for (const wheel of rival.wheels) wheel.tire.rotation.x -= rival.speed * dt / 0.42;
   }
 }
@@ -436,7 +476,7 @@ for (let i = 0; i < 80; i++) {
   const pole = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.6, 0.09), signPoleMat);
   pole.position.y = 0.9;
   sign.add(board, pole);
-  sign.position.set(point.x + normal.x * 17, y, point.z + normal.z * 17);
+  sign.position.set(point.x + normal.x * 17, y + normal.y * 17, point.z + normal.z * 17);
   sign.rotation.y = Math.atan2(normal.x, normal.z);
   scene.add(sign);
 }
@@ -746,13 +786,21 @@ function pointAtProgress(t) {
   const point = a.point.clone().lerp(b.point, blend);
   point.y = THREE.MathUtils.lerp(a.y, b.y, blend);
   const tangent = a.tangent.clone().lerp(b.tangent, blend).normalize();
-  const normal = new THREE.Vector3(-tangent.z, 0, tangent.x);
-  return { point, tangent, normal, y: point.y, index };
+  const normal = a.normal.clone().lerp(b.normal, blend).normalize();
+  const up = a.up.clone().lerp(b.up, blend).normalize();
+  return {
+    point, tangent, normal, up,
+    y: point.y,
+    index,
+    curvature: THREE.MathUtils.lerp(a.curvature, b.curvature, blend),
+    bankAngle: THREE.MathUtils.lerp(a.bankAngle, b.bankAngle, blend)
+  };
 }
 
 function projectToTrack(position) {
   let bestProgress = progress * samples;
   let bestDistanceSquared = Infinity;
+  let bestProgressDistance = Infinity;
   const search = (center, radius) => {
     for (let offset = -radius; offset <= radius; offset++) {
       const index = ((center + offset) % samples + samples) % samples;
@@ -766,8 +814,13 @@ function projectToTrack(position) {
       const px = a.x + dx * blend;
       const pz = a.z + dz * blend;
       const distanceSquared = (position.x - px) ** 2 + (position.z - pz) ** 2;
-      if (distanceSquared < bestDistanceSquared) {
+      const candidateProgress = (index + blend) / samples;
+      const wrappedDelta = ((candidateProgress - progress + 1.5) % 1) - 0.5;
+      const progressDistance = Math.abs(wrappedDelta);
+      if (distanceSquared < bestDistanceSquared - 1e-5 ||
+          (Math.abs(distanceSquared - bestDistanceSquared) <= 1e-5 && progressDistance < bestProgressDistance)) {
         bestDistanceSquared = distanceSquared;
+        bestProgressDistance = progressDistance;
         bestProgress = index + blend;
       }
     }
@@ -775,6 +828,7 @@ function projectToTrack(position) {
   search(Math.round(progress * samples), 96);
   if (bestDistanceSquared > 4900) {
     bestDistanceSquared = Infinity;
+    bestProgressDistance = Infinity;
     search(0, Math.floor(samples / 2));
   }
   const pose = pointAtProgress(bestProgress / samples);
@@ -823,8 +877,13 @@ function drawMap() {
 }
 
 function placeCar(point, dt) {
-  car.position.set(playerPosition.x, point.y + 0.02, playerPosition.z);
-  car.rotation.set(THREE.MathUtils.clamp(longitudinalAcceleration * 0.004, -0.08, 0.08), heading, THREE.MathUtils.clamp(-lateralAcceleration * 0.004, -0.11, 0.11));
+  const offsetX = playerPosition.x - point.point.x;
+  const offsetZ = playerPosition.z - point.point.z;
+  const normalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
+  const lateralOffset = (offsetX * point.normal.x + offsetZ * point.normal.z) / normalLength;
+  const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
+  car.position.set(playerPosition.x, point.y + point.normal.y * lateralOffset / normalLength + 0.12, playerPosition.z);
+  car.rotation.set(-grade + THREE.MathUtils.clamp(longitudinalAcceleration * 0.004, -0.08, 0.08), heading, point.bankAngle + THREE.MathUtils.clamp(-lateralAcceleration * 0.004, -0.11, 0.11));
   for (const wheel of wheelMeshes) {
     wheel.pivot.rotation.y = wheel.isFront ? steer * vehicle.steeringLock * (speed < 0 ? -1 : 1) / (1 + Math.abs(speed) * 0.055) : 0;
     wheel.tire.rotation.x -= speed * dt / 0.42;
@@ -832,8 +891,13 @@ function placeCar(point, dt) {
   return point;
 }
 
-function updateCamera(dt) {
-  const forward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+function updateCamera(dt, point) {
+  const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
+  const forward = new THREE.Vector3(
+    Math.sin(heading) * Math.cos(grade),
+    Math.sin(grade),
+    Math.cos(heading) * Math.cos(grade)
+  );
   const targetDistance = cameraMode === 0 ? 11 : cameraMode === 1 ? 17 : 7;
   const height = cameraMode === 0 ? 5.2 : cameraMode === 1 ? 8.5 : 2.7;
   const desired = new THREE.Vector3(
@@ -859,9 +923,10 @@ function update(dt) {
     const braking = keys.has(' ');
     steer = THREE.MathUtils.damp(steer, steeringInput, 5.5, dt);
 
-    const sideOffset = (playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z;
+    const normalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
+    const sideOffset = ((playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z) / normalLength;
     const onRoad = Math.abs(sideOffset) < 9.25;
-    const surfaceGrip = onRoad ? 1 : 0.34;
+    const surfaceGrip = onRoad ? 0.9 : 0.24;
     const speedBeforeUpdate = speed;
     const speedMagnitude = Math.abs(speed);
     const induction = inductions[activeGarageCar.induction];
@@ -876,6 +941,8 @@ function update(dt) {
       const reverseFactor = speed < 0 ? 0.52 : 1;
       speed += throttle * vehicle.acceleration * reverseFactor * powerDelivery * dt;
     }
+    const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
+    speed += -9.81 * Math.sin(grade) * (speed < 0 ? -1 : 1) * dt;
     speed -= Math.sign(speed) * drag * dt;
     if (braking && speed !== 0) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - vehicle.braking * 1.55 * dt);
     speed = THREE.MathUtils.clamp(speed, -10, vehicle.maxSpeed);
@@ -888,13 +955,17 @@ function update(dt) {
       const frontAxle = 1.18;
       const rearAxle = 1.52;
       const yawInertia = vehicle.mass * 2.55;
-      const tireForceLimit = vehicle.mass * 9.81 * vehicle.maxLateralG * surfaceGrip * (braking ? 0.78 : 1);
+      const brakingDemand = braking ? 0.72 : throttle < 0 && speedBeforeUpdate > 8 ? 0.48 : 0;
+      const bankAngle = point.bankAngle;
+      const bankedLoad = 9.81 * Math.cos(bankAngle) + Math.abs(speed * yawRate) * Math.sin(Math.abs(bankAngle));
+      const tireForceLimit = vehicle.mass * bankedLoad * vehicle.maxLateralG * surfaceGrip * Math.sqrt(1 - brakingDemand ** 2);
       const corneringStiffness = tireForceLimit / 0.18;
       const frontSlip = steeringAngle - Math.atan2(lateralVelocity + frontAxle * yawRate, forwardSpeed);
       const rearSlip = -Math.atan2(lateralVelocity - rearAxle * yawRate, forwardSpeed);
       const frontForce = THREE.MathUtils.clamp(frontSlip * corneringStiffness, -tireForceLimit * vehicle.frontWeight, tireForceLimit * vehicle.frontWeight);
       const rearForce = THREE.MathUtils.clamp(rearSlip * corneringStiffness, -tireForceLimit * (1 - vehicle.frontWeight), tireForceLimit * (1 - vehicle.frontWeight));
-      lateralAcceleration = (frontForce * Math.cos(steeringAngle) + rearForce) / vehicle.mass - speed * yawRate;
+      const bankGravity = Math.sign(point.curvature) * 9.81 * Math.sin(Math.abs(bankAngle));
+      lateralAcceleration = (frontForce * Math.cos(steeringAngle) + rearForce) / vehicle.mass - speed * yawRate + bankGravity;
       const yawAcceleration = (frontAxle * frontForce * Math.cos(steeringAngle) - rearAxle * rearForce) / yawInertia;
       lateralVelocity = THREE.MathUtils.clamp(lateralVelocity + lateralAcceleration * dt, -30, 30);
       yawRate += yawAcceleration * dt;
@@ -915,7 +986,8 @@ function update(dt) {
     const previousProgress = progress;
     point = projectToTrack(playerPosition);
     progress = ((point.index / samples) % 1 + 1) % 1;
-    const updatedSideOffset = (playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z;
+    const updatedNormalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
+    const updatedSideOffset = ((playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z) / updatedNormalLength;
     const roadEdge = Math.abs(updatedSideOffset);
     const hitBarrier = roadEdge > 11.4 && forwardSpeed > 8;
     if (hitBarrier && !crashContact) {
@@ -960,7 +1032,7 @@ function update(dt) {
     }
   }
   placeCar(point, dt);
-  updateCamera(dt);
+  updateCamera(dt, point);
   const kmh = Math.round(Math.abs(speed) * 3.6);
   speedElement.textContent = String(kmh).padStart(3, '0');
   speedFill.style.width = `${Math.min(100, Math.abs(speed) / vehicle.maxSpeed * 100)}%`;
@@ -1084,6 +1156,17 @@ document.querySelector('#start-button').addEventListener('click', () => {
   setGrid();
   const startingPosition = 1 + rivals.filter((rival) => rival.distance > raceDistance).length;
   racePositionElement.textContent = rivals.length ? `P${startingPosition} / ${rivals.length + 1}` : 'FREE DRIVE';
+  const startForward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+  camera.position.set(
+    playerPosition.x - startForward.x * 11,
+    startPoint.y + 5.2,
+    playerPosition.z - startForward.z * 11
+  );
+  camera.lookAt(
+    playerPosition.x + startForward.x * 14,
+    startPoint.y + 0.9,
+    playerPosition.z + startForward.z * 14
+  );
   startScreen.classList.add('hidden');
   lapStarted = true;
   startEngineAudio();
@@ -1132,7 +1215,7 @@ window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.4));
 });
 
 placeCar(projectToTrack(playerPosition), 0);
