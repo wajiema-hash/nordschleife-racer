@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
+import { nordschleifeControlPoints, startGateProgress } from './track-layout.js';
+import { updateStartGate } from './race-logic.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -14,6 +16,9 @@ const carSelect = document.querySelector('#car-select');
 const opponentSelect = document.querySelector('#opponent-select');
 const engineSelect = document.querySelector('#engine-select');
 const inductionSelect = document.querySelector('#induction-select');
+const tuningPanel = document.querySelector('#tuning-controls');
+const tuneReadout = document.querySelector('#tune-readout');
+const applyTuneButton = document.querySelector('#apply-tune-button');
 const creditsElement = document.querySelector('#credits');
 const engineOutputElement = document.querySelector('#engine-output');
 const conditionElement = document.querySelector('#condition-label');
@@ -62,19 +67,11 @@ sun.shadow.camera.bottom = -260;
 sun.shadow.bias = -0.00015;
 scene.add(sun);
 
-const controlPoints = [
-  [-80, 5], [-68, 34], [-48, 47], [-30, 43], [-18, 30], [-2, 28],
-  [15, 40], [34, 49], [51, 41], [63, 24], [56, 8], [39, -1],
-  [28, -17], [40, -34], [57, -43], [50, -60], [31, -66], [17, -56],
-  [2, -50], [-12, -62], [-29, -70], [-46, -61], [-50, -44], [-38, -31],
-  [-43, -15], [-62, -6], [-78, -16], [-94, -10], [-105, 5], [-101, 23],
-  [-85, 32], [-79, 45], [-91, 61], [-78, 76], [-58, 75], [-43, 62],
-  [-29, 68], [-12, 83], [7, 78], [17, 61], [10, 48], [-5, 40],
-  [-20, 42], [-36, 54], [-51, 50], [-66, 39], [-80, 5]
-];
-const pathCurve = new THREE.CatmullRomCurve3(controlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'catmullrom', 0.18);
+const pathCurve = new THREE.CatmullRomCurve3(nordschleifeControlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'catmullrom', 0.18);
 const samples = 1600;
-const path = pathCurve.getSpacedPoints(samples);
+const spacedPath = pathCurve.getSpacedPoints(samples);
+const startOffset = Math.floor(samples * startGateProgress);
+const path = Array.from({ length: samples }, (_, index) => spacedPath[(index + startOffset) % samples].clone());
 let geometricLength = 0;
 for (let i = 0; i < samples; i++) {
  geometricLength += path[i].distanceTo(path[(i + 1) % samples]);
@@ -85,11 +82,14 @@ const trackLength = 20800;
 
 function elevationProfile(t) {
   const wave = (cycles, phase, amplitude) => Math.sin(t * Math.PI * 2 * cycles + phase) * amplitude;
-  const bell = (center, width) => Math.exp(-(((t - center) / width) ** 2));
-  const crest = bell(0.225, 0.025) * 7.5;
-  const dip = bell(0.515, 0.04) * 6;
-  const finalRise = bell(0.88, 0.05) * 5.5;
-  return 16 + wave(2, 0.35, 12) + wave(5, 1.1, 6.5) + wave(13, 2.4, 2.1) + wave(27, 0.2, 0.7) + crest - dip + finalRise;
+  const bell = (center, width) => {
+    const wrapped = Math.abs(((t - center + 0.5) % 1 + 1) % 1 - 0.5);
+    return Math.exp(-((wrapped / width) ** 2));
+  };
+  const crest = bell(0.19, 0.022) * 14;
+  const dip = bell(0.47, 0.035) * 12;
+  const finalRise = bell(0.82, 0.05) * 10;
+  return 24 + wave(1, 0.35, 25) + wave(4, 1.1, 11) + wave(11, 2.4, 3.4) + wave(27, 0.2, 1.2) + crest - dip + finalRise;
 }
 
 path.forEach((point, index) => {
@@ -509,11 +509,13 @@ function buildCarModel(parent, paint, modelId = '911') {
     const wingWidth = profile.wing === 'hatch' ? 1.72 : profile.wing === 'swan' ? 1.82 : 2.06;
     const wing = part(new THREE.BoxGeometry(wingWidth, 0.11, profile.wing === 'hatch' ? 0.26 : 0.38), paint, [0, wingHeight, rearZ + 0.22]);
     wing.rotation.x = -0.06;
+    parent.userData.wing = wing;
     for (const x of [-0.62, 0.62]) {
       part(new THREE.BoxGeometry(0.075, wingHeight - 1.03, 0.08), darkMat, [x, (wingHeight + 1.03) / 2, rearZ + 0.28]);
     }
   } else {
-    part(new THREE.BoxGeometry(1.68, 0.1, 0.22), paint, [0, 1.02, rearZ + 0.25]);
+    const wing = part(new THREE.BoxGeometry(1.68, 0.1, 0.22), paint, [0, 1.02, rearZ + 0.25]);
+    parent.userData.wing = wing;
   }
   if (profile.grille.includes('kidney') || profile.grille === 'panamericana') {
     for (const sign of [-1, 1]) {
@@ -634,6 +636,115 @@ const inductions = {
   turbo: { name: 'Turbocharged', multiplier: 1.42, cost: 9000, lag: 0.3 },
   supercharger: { name: 'Supercharged', multiplier: 1.28, cost: 7500, lag: 0.04 }
 };
+const tireCompounds = [
+  { name: 'Road', grip: 0.92 },
+  { name: 'Sport', grip: 1 },
+  { name: 'Slick', grip: 1.13 }
+];
+const tuneSpecs = [
+  { group: 'Engine', key: 'ecu', label: 'ECU calibration', min: -5, max: 15, step: 1, value: 0, unit: '%', price: 450 },
+  { group: 'Engine', key: 'intake', label: 'Intake flow', min: 0, max: 10, step: 1, value: 0, unit: '%', price: 420 },
+  { group: 'Engine', key: 'exhaust', label: 'Exhaust flow', min: 0, max: 15, step: 1, value: 0, unit: '%', price: 450 },
+  { group: 'Engine', key: 'camshaft', label: 'Camshaft profile', min: -5, max: 15, step: 1, value: 0, unit: '%', price: 650 },
+  { group: 'Engine', key: 'fuel', label: 'Fuel system', min: -5, max: 15, step: 1, value: 0, unit: '%', price: 540 },
+  { group: 'Engine', key: 'ignition', label: 'Ignition timing', min: -5, max: 15, step: 1, value: 0, unit: '°', price: 500 },
+  { group: 'Engine', key: 'boost', label: 'Boost pressure', min: 0, max: 24, step: 1, value: 0, unit: ' psi', price: 350 },
+  { group: 'Engine', key: 'cooling', label: 'Cooling capacity', min: 0, max: 100, step: 1, value: 50, unit: '%', price: 65 },
+  { group: 'Tires', key: 'compound', label: 'Tire compound', min: 0, max: 2, step: 1, value: 1, options: tireCompounds.map(({ name }) => name), price: 1800 },
+  { group: 'Tires', key: 'pressure', label: 'Cold pressure', min: 18, max: 38, step: 1, value: 27, unit: ' psi', price: 140 },
+  { group: 'Tires', key: 'tireWidth', label: 'Tire width', min: 225, max: 345, step: 5, value: 275, unit: ' mm', price: 800 },
+  { group: 'Suspension', key: 'springRate', label: 'Spring rate', min: -30, max: 30, step: 1, value: 0, unit: '%', price: 210 },
+  { group: 'Suspension', key: 'damper', label: 'Damper stiffness', min: 10, max: 100, step: 1, value: 50, unit: '%', price: 55 },
+  { group: 'Suspension', key: 'antiRollBar', label: 'Anti-roll bars', min: 0, max: 100, step: 1, value: 50, unit: '%', price: 65 },
+  { group: 'Suspension', key: 'rideHeight', label: 'Ride height', min: 60, max: 140, step: 1, value: 100, unit: ' mm', price: 40 },
+  { group: 'Suspension', key: 'camber', label: 'Wheel camber', min: -4, max: 0, step: 0.1, value: -1.5, unit: '°', price: 70 },
+  { group: 'Suspension', key: 'toe', label: 'Wheel toe', min: -0.3, max: 0.3, step: 0.05, value: 0, unit: '°', price: 240 },
+  { group: 'Drivetrain', key: 'diffLock', label: 'Differential lock', min: 0, max: 100, step: 1, value: 35, unit: '%', price: 60 },
+  { group: 'Drivetrain', key: 'finalDrive', label: 'Final drive ratio', min: 0.75, max: 1.3, step: 0.01, value: 1, unit: '×', price: 250 },
+  { group: 'Drivetrain', key: 'gearSpacing', label: 'Gear spacing', min: 0.8, max: 1.2, step: 0.01, value: 1, unit: '×', price: 220 },
+  { group: 'Drivetrain', key: 'clutchCapacity', label: 'Clutch capacity', min: 250, max: 900, step: 25, value: 550, unit: ' Nm', price: 35 },
+  { group: 'Brakes', key: 'brakeBias', label: 'Front brake bias', min: 45, max: 70, step: 1, value: 60, unit: '%', price: 100 },
+  { group: 'Brakes', key: 'brakePressure', label: 'Brake pressure', min: 70, max: 120, step: 1, value: 100, unit: '%', price: 120 },
+  { group: 'Brakes', key: 'brakePads', label: 'Brake pad compound', min: 0, max: 2, step: 1, value: 1, options: ['Street', 'Sport', 'Race'], price: 1600 },
+  { group: 'Aerodynamics', key: 'frontDownforce', label: 'Front aero load', min: 0, max: 100, step: 1, value: 35, unit: '%', price: 75 },
+  { group: 'Aerodynamics', key: 'rearDownforce', label: 'Rear aero load', min: 0, max: 100, step: 1, value: 45, unit: '%', price: 75 },
+  { group: 'Aerodynamics', key: 'wingAngle', label: 'Rear wing tilt', min: -5, max: 20, step: 1, value: 5, unit: '°', price: 120 }
+];
+const defaultTune = Object.fromEntries(tuneSpecs.map(({ key, value }) => [key, value]));
+
+function normalizeTune(savedTune = {}) {
+  return Object.fromEntries(tuneSpecs.map((spec) => {
+    const raw = Number(savedTune?.[spec.key]);
+    const value = Number.isFinite(raw) ? THREE.MathUtils.clamp(raw, spec.min, spec.max) : spec.value;
+    const steps = Math.round((value - spec.min) / spec.step);
+    return [spec.key, Number((spec.min + steps * spec.step).toFixed(4))];
+  }));
+}
+
+function formatTuneValue(spec, value) {
+  return spec.options ? spec.options[value] : `${Number(value.toFixed(2))}${spec.unit ?? ''}`;
+}
+
+function tuneCost(fromTune, toTune) {
+  return tuneSpecs.reduce((total, spec) => {
+    const steps = Math.abs(toTune[spec.key] - fromTune[spec.key]) / spec.step;
+    return total + Math.round(steps) * spec.price;
+  }, 0);
+}
+
+function createTuningControls() {
+  const groups = new Map();
+  for (const spec of tuneSpecs) {
+    if (!groups.has(spec.group)) {
+      const fieldset = document.createElement('fieldset');
+      const legend = document.createElement('legend');
+      legend.textContent = spec.group;
+      fieldset.append(legend);
+      groups.set(spec.group, fieldset);
+      tuningPanel.append(fieldset);
+    }
+    const label = document.createElement('label');
+    label.className = 'tune-control';
+    const heading = document.createElement('span');
+    heading.textContent = spec.label;
+    const output = document.createElement('output');
+    output.dataset.tuneOutput = spec.key;
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = String(spec.min);
+    input.max = String(spec.max);
+    input.step = String(spec.step);
+    input.dataset.tuneInput = spec.key;
+    input.setAttribute('aria-label', spec.label);
+    label.append(heading, output, input);
+    groups.get(spec.group).append(label);
+  }
+}
+
+function selectedTune() {
+  return Object.fromEntries(tuneSpecs.map((spec) => [
+    spec.key,
+    Number(tuningPanel.querySelector(`[data-tune-input="${spec.key}"]`).value)
+  ]));
+}
+
+function previewTune() {
+  const requested = selectedTune();
+  for (const spec of tuneSpecs) {
+    const output = tuningPanel.querySelector(`[data-tune-output="${spec.key}"]`);
+    output.value = formatTuneValue(spec, requested[spec.key]);
+    if (spec.key === 'boost') {
+      const input = tuningPanel.querySelector(`[data-tune-input="${spec.key}"]`);
+      input.disabled = activeGarageCar.induction === 'na';
+      output.value += input.disabled ? ' · INDUCTION REQUIRED' : '';
+    }
+  }
+  const cost = tuneCost(activeGarageCar.tune, requested);
+  tuneReadout.textContent = `SETUP COST €${cost.toLocaleString('en-US')}`;
+  applyTuneButton.textContent = cost ? `INSTALL SETUP · €${cost.toLocaleString('en-US')}` : 'SETUP ALREADY INSTALLED';
+  applyTuneButton.disabled = cost === 0 || cost > garageState.credits;
+}
+
 const dealershipPrices = {
   'm4-gt3': 165000, 'amg-gt3': 172000, '718-gt4': 92000, 'gr86-cup': 52000,
   'civic-type-r': 43000, 'nissan-gt-r': 185000, 'mustang-gt4': 88000, 'm3-sedan': 96000
@@ -666,7 +777,8 @@ garageState.cars = garageState.cars
       id: carState.id,
       condition: THREE.MathUtils.clamp(Number.isFinite(condition) ? condition : 100, 1, 100),
       engine: engines[carState.engine] ? carState.engine : 'i4-2.0',
-      induction: inductions[carState.induction] ? carState.induction : 'na'
+      induction: inductions[carState.induction] ? carState.induction : 'na',
+      tune: normalizeTune(carState.tune)
     };
   });
 const savedCredits = Number(garageState.credits);
@@ -686,8 +798,21 @@ function saveGarage() {
 function installedPower(carState) {
   const engine = engines[carState.engine];
   const induction = inductions[carState.induction];
+  const tune = carState.tune ?? defaultTune;
   const conditionFactor = 0.55 + carState.condition * 0.0045;
-  return Math.round(engine.power * induction.multiplier * conditionFactor);
+  const partsMultiplier =
+    (1 + tune.ecu / 100) *
+    (1 + tune.intake / 100) *
+    (1 + tune.exhaust / 100) *
+    (1 + tune.camshaft / 100) *
+    (1 + tune.fuel / 100) *
+    (1 + tune.ignition / 100);
+  const boostMultiplier = carState.induction === 'turbo'
+    ? 1 + tune.boost * 0.009
+    : carState.induction === 'supercharger'
+      ? 1 + tune.boost * 0.004
+      : 1;
+  return Math.round(engine.power * induction.multiplier * partsMultiplier * boostMultiplier * conditionFactor);
 }
 
 function installationCost(engineId, inductionId) {
@@ -701,17 +826,30 @@ function repairCost(carState) {
 function updateVehicleStats() {
   const base = vehicles[activeGarageCar.id];
   const engine = engines[activeGarageCar.engine];
+  const tune = activeGarageCar.tune;
   const power = installedPower(activeGarageCar);
   const mass = base.mass + engine.mass - 205 + (activeGarageCar.induction === 'turbo' ? 45 : activeGarageCar.induction === 'supercharger' ? 32 : 0);
   const powerRatio = power / base.power;
+  const brakeEfficiency = Math.max(0.82, 1 - Math.abs(tune.brakeBias - 60) * 0.006);
+  const brakePadMultiplier = [0.92, 1, 1.12][tune.brakePads];
+  const clutchGrip = 0.9 + Math.min(1, tune.clutchCapacity / Math.max(1, power)) * 0.1;
+  const tirePressureGrip = Math.max(0.82, 1 - Math.abs(tune.pressure - 27) * 0.008);
+  const camberGrip = Math.max(0.88, 1 - Math.abs(tune.camber + 2.2) * 0.025);
+  const rideHeightGrip = 1 + (100 - tune.rideHeight) * 0.0008;
+  const springGrip = 1 + tune.springRate * 0.001 + (tune.antiRollBar - 50) * 0.00035;
+  const tireWidthGrip = 1 + (tune.tireWidth - 275) * 0.00045;
+  const aeroDrag = (tune.frontDownforce + tune.rearDownforce) * 0.00025 + Math.max(0, tune.wingAngle) * 0.001;
   vehicle = {
     ...base,
     power,
     mass,
-    maxSpeed: base.maxSpeed * Math.sqrt(powerRatio),
-    acceleration: base.acceleration * powerRatio * base.mass / mass,
-    braking: base.braking * Math.sqrt(base.mass / mass),
-    maxLateralG: base.maxLateralG * (0.72 + activeGarageCar.condition * 0.0028)
+    maxSpeed: base.maxSpeed * Math.sqrt(powerRatio) * (1.15 - tune.finalDrive * 0.15) *
+      (0.95 + tune.gearSpacing * 0.05) * (1 - aeroDrag),
+    acceleration: base.acceleration * powerRatio * base.mass / mass * tune.finalDrive *
+      (1.3 - tune.gearSpacing * 0.3) * (1 + tune.diffLock * 0.00015) * clutchGrip,
+    braking: base.braking * Math.sqrt(base.mass / mass) * brakeEfficiency * brakePadMultiplier * tune.brakePressure / 100,
+    maxLateralG: base.maxLateralG * (0.72 + activeGarageCar.condition * 0.0028) *
+      tireCompounds[tune.compound].grip * tirePressureGrip * camberGrip * rideHeightGrip * springGrip * tireWidthGrip
   };
 }
 
@@ -754,6 +892,10 @@ function refreshGarage() {
   document.querySelector('#start-button').querySelector('span').textContent = needsRepair ? 'REPAIR TO RACE' : 'START YOUR LAP';
   carLabel.textContent = vehicle.name;
   classLabel.textContent = vehicle.className;
+  for (const spec of tuneSpecs) {
+    tuningPanel.querySelector(`[data-tune-input="${spec.key}"]`).value = String(activeGarageCar.tune[spec.key]);
+  }
+  previewTune();
   rebuildPlayerModel();
   saveGarage();
 }
@@ -799,8 +941,11 @@ function setGarageView(view) {
   if (marketView) renderMarket(view);
 }
 const startPoint = frameAt(0);
+const startGateTangentLength = Math.hypot(startPoint.tangent.x, startPoint.tangent.z) || 1;
 let progress = 0;
 let raceDistance = 0;
+let raceRouteDistance = 0;
+let startGateArmed = false;
 const playerPosition = startPoint.point.clone();
 let heading = Math.atan2(startPoint.tangent.x, startPoint.tangent.z);
 let lateralVelocity = 0;
@@ -810,6 +955,7 @@ let yawRate = 0;
 let lateralAcceleration = 0;
 let longitudinalAcceleration = 0;
 let engineBoost = 0;
+let engineTemperature = 75;
 let lapStarted = false;
 let paused = false;
 let raceFinished = false;
@@ -1000,10 +1146,16 @@ function placeCar(point, dt) {
   const normalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
   const lateralOffset = (offsetX * point.normal.x + offsetZ * point.normal.z) / normalLength;
   const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
-  car.position.set(playerPosition.x, point.y + point.normal.y * lateralOffset / normalLength + 0.12, playerPosition.z);
+  car.position.set(
+    playerPosition.x,
+    point.y + point.normal.y * lateralOffset / normalLength + 0.12 + (activeGarageCar.tune.rideHeight - 100) * 0.0015,
+    playerPosition.z
+  );
+  if (car.userData.wing) car.userData.wing.rotation.x = -THREE.MathUtils.degToRad(activeGarageCar.tune.wingAngle);
   car.rotation.set(-grade + THREE.MathUtils.clamp(longitudinalAcceleration * 0.004, -0.08, 0.08), heading, point.bankAngle + THREE.MathUtils.clamp(-lateralAcceleration * 0.004, -0.11, 0.11));
   for (const wheel of wheelMeshes) {
     wheel.pivot.rotation.y = wheel.isFront ? steer * vehicle.steeringLock * (speed < 0 ? -1 : 1) / (1 + Math.abs(speed) * 0.055) : 0;
+    wheel.tire.scale.y = activeGarageCar.tune.tireWidth / 275;
     wheel.tire.rotation.x -= speed * dt / 0.42;
   }
   return point;
@@ -1036,6 +1188,10 @@ function update(dt) {
   let point = projectToTrack(playerPosition);
   if (lapStarted && !paused) {
     elapsed += dt;
+    const previousGateDistance = (
+      (playerPosition.x - startPoint.point.x) * startPoint.tangent.x +
+      (playerPosition.z - startPoint.point.z) * startPoint.tangent.z
+    ) / startGateTangentLength;
     const throttle = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
     const steeringInput = (keys.has('a') || keys.has('arrowright') ? 1 : 0) - (keys.has('d') || keys.has('arrowleft') ? 1 : 0);
     const braking = keys.has(' ');
@@ -1052,7 +1208,18 @@ function update(dt) {
       ? THREE.MathUtils.damp(engineBoost, throttle > 0 ? 1 : 0, 1 / induction.lag, dt)
       : throttle > 0 ? 1 : 0;
     const powerDelivery = induction.lag ? 0.62 + engineBoost * 0.38 : 1;
-    const drag = 0.12 + speedMagnitude * speedMagnitude * vehicle.acceleration / (vehicle.maxSpeed * vehicle.maxSpeed) * (onRoad ? 1 : 3.5);
+    const engineHeat = Math.max(0, vehicle.power - 300) * 0.07 + activeGarageCar.tune.boost * 0.8;
+    const targetEngineTemperature = 75 + engineHeat * (1 - activeGarageCar.tune.cooling / 130) - speedMagnitude * 0.08;
+    engineTemperature = THREE.MathUtils.damp(
+      engineTemperature,
+      targetEngineTemperature,
+      0.45 + activeGarageCar.tune.cooling / 100 * 0.9,
+      dt
+    );
+    if (engineTemperature > 120) applyDamage((engineTemperature - 120) * 0.00035 * dt);
+    const aeroDrag = (activeGarageCar.tune.frontDownforce + activeGarageCar.tune.rearDownforce) * 0.00025 +
+      Math.max(0, activeGarageCar.tune.wingAngle) * 0.001;
+    const drag = 0.12 + speedMagnitude * speedMagnitude * vehicle.acceleration / (vehicle.maxSpeed * vehicle.maxSpeed) * (1 + aeroDrag) * (onRoad ? 1 : 3.5);
     if (throttle !== 0 && speed !== 0 && Math.sign(throttle) !== Math.sign(speed)) {
       speed = Math.sign(speed) * Math.max(0, speedMagnitude - vehicle.braking * dt);
     } else if (throttle !== 0) {
@@ -1068,7 +1235,8 @@ function update(dt) {
 
     const forwardSpeed = Math.abs(speed);
     const direction = speed < 0 ? -1 : 1;
-    const steeringAngle = steer * vehicle.steeringLock * direction / (1 + forwardSpeed * 0.055);
+    const steeringAngle = steer * vehicle.steeringLock * direction *
+      (1 + activeGarageCar.tune.toe * 0.4) / (1 + forwardSpeed * 0.055);
     if (forwardSpeed > 2) {
       const frontAxle = 1.18;
       const rearAxle = 1.52;
@@ -1077,17 +1245,23 @@ function update(dt) {
       const bankAngle = point.bankAngle;
       const bankedLoad = 9.81 * Math.cos(bankAngle) + Math.abs(speed * yawRate) * Math.sin(Math.abs(bankAngle));
       const tireForceLimit = vehicle.mass * bankedLoad * vehicle.maxLateralG * surfaceGrip * Math.sqrt(1 - brakingDemand ** 2);
+      const aeroSpeed = (forwardSpeed / vehicle.maxSpeed) ** 2;
+      const frontForceLimit = tireForceLimit * vehicle.frontWeight *
+        (1 + activeGarageCar.tune.frontDownforce * aeroSpeed * 0.001);
+      const rearForceLimit = tireForceLimit * (1 - vehicle.frontWeight) *
+        (1 + activeGarageCar.tune.rearDownforce * aeroSpeed * 0.001);
       const corneringStiffness = tireForceLimit / 0.18;
       const frontSlip = steeringAngle - Math.atan2(lateralVelocity + frontAxle * yawRate, forwardSpeed);
       const rearSlip = -Math.atan2(lateralVelocity - rearAxle * yawRate, forwardSpeed);
-      const frontForce = THREE.MathUtils.clamp(frontSlip * corneringStiffness, -tireForceLimit * vehicle.frontWeight, tireForceLimit * vehicle.frontWeight);
-      const rearForce = THREE.MathUtils.clamp(rearSlip * corneringStiffness, -tireForceLimit * (1 - vehicle.frontWeight), tireForceLimit * (1 - vehicle.frontWeight));
+      const frontForce = THREE.MathUtils.clamp(frontSlip * corneringStiffness, -frontForceLimit, frontForceLimit);
+      const differentialGrip = 0.88 + activeGarageCar.tune.diffLock * 0.002;
+      const rearForce = THREE.MathUtils.clamp(rearSlip * corneringStiffness, -rearForceLimit * differentialGrip, rearForceLimit * differentialGrip);
       const bankGravity = Math.sign(point.curvature) * 9.81 * Math.sin(Math.abs(bankAngle));
       lateralAcceleration = (frontForce * Math.cos(steeringAngle) + rearForce) / vehicle.mass - speed * yawRate + bankGravity;
       const yawAcceleration = (frontAxle * frontForce * Math.cos(steeringAngle) - rearAxle * rearForce) / yawInertia;
       lateralVelocity = THREE.MathUtils.clamp(lateralVelocity + lateralAcceleration * dt, -30, 30);
       yawRate += yawAcceleration * dt;
-      yawRate *= Math.exp(-dt * (0.22 + forwardSpeed * 0.008));
+      yawRate *= Math.exp(-dt * (0.22 + forwardSpeed * 0.008) * (0.65 + activeGarageCar.tune.damper / 100 * 0.7));
       const yawLimit = vehicle.maxLateralG * 9.81 / forwardSpeed;
       yawRate = THREE.MathUtils.clamp(yawRate, -yawLimit, yawLimit);
     } else {
@@ -1104,6 +1278,10 @@ function update(dt) {
     const previousProgress = progress;
     point = projectToTrack(playerPosition);
     progress = ((point.index / samples) % 1 + 1) % 1;
+    let progressDelta = progress - previousProgress;
+    if (progressDelta < -0.5) progressDelta += 1;
+    else if (progressDelta > 0.5) progressDelta -= 1;
+    if (progressDelta > 0 && speed > 0) raceRouteDistance += progressDelta * trackLength;
     const updatedNormalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
     const updatedSideOffset = ((playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z) / updatedNormalLength;
     const roadEdge = Math.abs(updatedSideOffset);
@@ -1123,7 +1301,28 @@ function update(dt) {
     }
     raceDistance += Math.max(0, speed) * dt;
     updateRivals(dt);
-    if (speed > 0 && previousProgress > 0.9 && progress < 0.1) {
+    const currentGateDistance = (
+      (playerPosition.x - startPoint.point.x) * startPoint.tangent.x +
+      (playerPosition.z - startPoint.point.z) * startPoint.tangent.z
+    ) / startGateTangentLength;
+    const gateLateralOffset = (
+      (playerPosition.x - startPoint.point.x) * startPoint.normal.x +
+      (playerPosition.z - startPoint.point.z) * startPoint.normal.z
+    ) / (Math.hypot(startPoint.normal.x, startPoint.normal.z) || 1);
+    const headingAlignment = Math.sin(heading) * startPoint.tangent.x / startGateTangentLength +
+      Math.cos(heading) * startPoint.tangent.z / startGateTangentLength;
+    const gateState = updateStartGate({ armed: startGateArmed }, {
+      previousDistance: previousGateDistance,
+      currentDistance: currentGateDistance,
+      lateralOffset: gateLateralOffset,
+      distanceTravelled: raceDistance,
+      routeDistance: raceRouteDistance,
+      speed,
+      headingAlignment,
+      trackLength
+    });
+    startGateArmed = gateState.armed;
+    if (gateState.crossed && speed > 0) {
       const improvedBest = !Number.isFinite(bestLap) || elapsed < bestLap;
       if (improvedBest) {
         bestLap = elapsed;
@@ -1172,11 +1371,26 @@ function update(dt) {
 function previewEngineSetup() {
   const engineId = engineSelect.value;
   const inductionId = inductionSelect.value;
-  const output = Math.round(engines[engineId].power * inductions[inductionId].multiplier * (0.55 + activeGarageCar.condition * 0.0045));
+  const output = installedPower({ ...activeGarageCar, engine: engineId, induction: inductionId });
   engineOutputElement.textContent = `${engines[engineId].name.toUpperCase()} · ${inductions[inductionId].name.toUpperCase()} · ${output} HP`;
   const cost = installationCost(engineId, inductionId);
   installEngineButton.textContent = cost ? `INSTALL ENGINE / INDUCTION · €${cost.toLocaleString('en-US')}` : 'KEEP INSTALLED ENGINE';
   installEngineButton.disabled = engineId === activeGarageCar.engine && inductionId === activeGarageCar.induction || cost > garageState.credits;
+  previewTune();
+}
+
+function installTune() {
+  const requested = selectedTune();
+  const cost = tuneCost(activeGarageCar.tune, requested);
+  if (cost === 0) return;
+  if (cost > garageState.credits) {
+    showToast('NOT ENOUGH CREDITS');
+    return;
+  }
+  garageState.credits -= cost;
+  activeGarageCar.tune = requested;
+  refreshGarage();
+  showToast('FULL SETUP INSTALLED');
 }
 
 document.querySelectorAll('[data-garage-view]').forEach((button) => {
@@ -1189,6 +1403,8 @@ carSelect.addEventListener('change', () => {
 });
 engineSelect.addEventListener('change', previewEngineSetup);
 inductionSelect.addEventListener('change', previewEngineSetup);
+tuningPanel.addEventListener('input', previewTune);
+applyTuneButton.addEventListener('click', installTune);
 
 installEngineButton.addEventListener('click', () => {
   const cost = installationCost(engineSelect.value, inductionSelect.value);
@@ -1234,7 +1450,8 @@ marketList.addEventListener('click', (event) => {
     id,
     condition: listing.condition,
     engine: stockEngine[id],
-    induction: id === 'nissan-gt-r' ? 'turbo' : 'na'
+    induction: id === 'nissan-gt-r' ? 'turbo' : 'na',
+    tune: { ...defaultTune }
   };
   garageState.cars.push(newCar);
   garageState.activeCar = id;
@@ -1255,11 +1472,14 @@ document.querySelector('#start-button').addEventListener('click', () => {
   }
   updateVehicleStats();
   raceDistance = 0;
+  raceRouteDistance = 0;
+  startGateArmed = false;
   progress = 0;
   currentLap = 1;
   elapsed = 0;
   speed = 0;
   engineBoost = 0;
+  engineTemperature = 75;
   currentGear = 1;
   crashContact = false;
   raceFinished = false;
@@ -1304,6 +1524,7 @@ document.querySelector('#finish-button').addEventListener('click', () => {
   clock.getDelta();
 });
 
+createTuningControls();
 refreshGarage();
 setGarageView('race');
 
