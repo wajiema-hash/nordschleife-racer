@@ -24,6 +24,7 @@ StackBlitz installs the dependencies and starts the dev server automatically on 
 - **Left / Right:** steer left / right
 - **Space:** handbrake
 - **Shift:** use installed NOS while accelerating
+- **E / Q:** shift up / down with a manual gearbox
 - **C:** cycle chase, high, close, and hood cameras
 - **Esc:** open the pause menu; resume, restart, or abandon the race
 - **R:** recover to the nearest point on the circuit (or reset to your current position on the drag strip)
@@ -35,7 +36,7 @@ Choose between eight closed circuits: the 20.8 km Nordschleife, Alpine Ring, Coa
 
 The separate drag-racing mode offers twelve standing-start events across GT3, GT4, GTE, Hypercar, Supercar, Sports Car, Rally, LMGT3, LMP2, Touring, and Cup classes. Distances range from an eighth-mile dash to a one-mile top-speed run. Select an eligible class car, stage for the countdown, then race three same-class rivals down the dedicated strip; throttle, braking, engine setup, vehicle condition, race timing, event-specific personal-best records, results, and prize payouts are handled independently of circuit laps.
 
-The garage has a full adjustable setup: ECU, intake, exhaust, camshaft, fuel, ignition, boost and cooling; tire compound, pressure and width; springs, dampers, anti-roll bars, ride height, camber and toe; differential, final drive, gear spacing and clutch; brake bias, pressure and pad compound; plus front/rear aero load and wing tilt. Changes are priced when installed, saved per car, and feed into engine output and heat wear, grip, braking, acceleration, steering, drag, suspension response, drivetrain behavior, and aero load.
+The garage has a free, per-car adjustable setup: ECU, intake, exhaust, camshaft, fuel, ignition, boost and cooling; tire compound, pressure and width; springs, dampers, anti-roll bars, ride height, camber and toe; differential, final drive, gear spacing and clutch; brake bias, pressure and pad compound; plus front/rear aero load and wing tilt. Compare before/after horsepower and torque, estimated 0–60/0–100 mph times, and the aero balance's understeer/oversteer tendency while previewing changes. Select 4–8 speed automatics or manuals, CVT, or 6–8 speed DCT, then adjust the ratios individually. Manual transmissions shift with E/Q; setups and ratios save separately for every car. Aero balance changes axle grip at speed and aero drag affects acceleration and top speed. The speedometer reads mph.
 
 Steering acts on the front tires and a simplified tire-force/yaw model moves the car through world space; the track does not guide you through corners. Grip is tighter, braking competes with cornering tire force, and leaving the asphalt sharply reduces traction and wears the car. Space applies the handbrake and reduces rear grip; Shift deploys installed NOS for a short acceleration boost, with charge consumed and saved per car. Races use distinct, same-class rivals, limit grid size to the selected class roster, award position-based prizes, and finish with a chequered flag. The game also includes chase, high, close, and hood cameras with a tighter high-speed follow, engine audio, lap timing and a locally saved best lap, corner callouts, a track minimap, barriers, forest scenery, and a responsive HUD.
 

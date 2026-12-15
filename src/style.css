@@ -96,6 +96,18 @@ h1 em{font-style:normal;color:var(--acid)}
 .tuning-panel{max-width:440px;margin:12px 0}
 .tuning-panel h2{margin:0 0 4px;color:#fff;font:700 14px 'Barlow Condensed',sans-serif;letter-spacing:.12em}
 .tuning-panel>p{margin:0 0 8px;color:rgba(255,255,255,.5);font:8px 'DM Mono',monospace}
+.tuning-performance{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:9px 0}
+.tuning-performance>div{min-width:0;padding:7px 6px;background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.1)}
+.tuning-performance span,.tuning-performance small{display:block;color:rgba(255,255,255,.48);font:7px 'DM Mono',monospace;letter-spacing:.06em}
+.tuning-performance strong{display:block;margin:4px 0 2px;color:#fff;font:700 10px 'DM Mono',monospace;white-space:nowrap}
+.tuning-performance small{color:var(--acid);white-space:nowrap}
+.tuning-performance small[data-change="down"]{color:#ff9b7a}
+.tuning-performance small[data-change="same"]{color:rgba(255,255,255,.48)}
+.aero-effect{padding:7px 8px;border-left:2px solid var(--acid);background:rgba(213,255,57,.055);color:var(--acid)!important;line-height:1.6!important}
+.aero-effect[data-balance="oversteer"]{border-color:#ff9b53;color:#ffb171!important}
+.aero-effect[data-balance="understeer"]{border-color:#75cfff;color:#8bd8ff!important}
+.gearbox-control{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px;margin:8px 0;color:rgba(255,255,255,.62);font:8px 'DM Mono',monospace;letter-spacing:.08em}
+.gearbox-control select{min-width:0;height:30px;padding:0 8px;border:1px solid rgba(255,255,255,.18);background:#161b16;color:#fff;font:8px 'DM Mono',monospace}
 #tuning-controls{display:grid;grid-template-columns:1fr 1fr;gap:7px;max-height:230px;overflow:auto;padding-right:4px}
 #tuning-controls fieldset{min-width:0;margin:0;padding:7px;border:1px solid rgba(255,255,255,.16);background:rgba(12,16,12,.62)}
 #tuning-controls legend{padding:0 4px;color:var(--acid);font:8px 'DM Mono',monospace;letter-spacing:.08em;text-transform:uppercase}
@@ -127,7 +139,7 @@ h1 em{font-style:normal;color:var(--acid)}
 .finish-screen p{margin:0 0 28px;color:rgba(255,255,255,.72);font:11px 'DM Mono',monospace;letter-spacing:.14em}
 .finish-screen .start-button{min-width:240px}
 button:disabled{opacity:.48;cursor:not-allowed}
-@media(max-width:760px){.start-screen{align-items:flex-start}.start-copy{width:84vw;margin:74px 0 0 8vw;padding-bottom:75px}.start-copy h1{font-size:62px}.market-panel{max-height:32vh}.market-list{grid-template-columns:1fr 1fr}.start-meta{font-size:6px;gap:5px}.controls-hint{width:calc(100vw - 20px);justify-content:center;flex-wrap:wrap;white-space:normal;bottom:8px;font-size:6px}.controls-hint span{margin:0 3px}.controls-hint i{margin:0 3px}#tuning-controls{max-height:190px}}
+@media(max-width:760px){.start-screen{align-items:flex-start}.start-copy{width:84vw;margin:74px 0 0 8vw;padding-bottom:75px}.start-copy h1{font-size:62px}.market-panel{max-height:32vh}.market-list{grid-template-columns:1fr 1fr}.start-meta{font-size:6px;gap:5px}.controls-hint{width:calc(100vw - 20px);justify-content:center;flex-wrap:wrap;white-space:normal;bottom:8px;font-size:6px}.controls-hint span{margin:0 3px}.controls-hint i{margin:0 3px}#tuning-controls{max-height:190px}.tuning-performance{grid-template-columns:1fr 1fr}}
 .garage-mode .hud,.garage-mode .corner-note,.garage-mode .controls-hint{display:none}
 .garage-mode .start-screen{background:linear-gradient(90deg,rgba(8,12,8,.88) 0%,rgba(8,12,8,.64) 27%,rgba(8,12,8,.08) 57%,rgba(8,12,8,.12) 100%)}
 .garage-mode .start-copy{width:min(360px,31vw);max-height:92vh;overflow-y:auto;margin:4vh 0 3vh 3vw;padding:16px;background:rgba(9,13,10,.64);border:1px solid rgba(255,255,255,.13)}

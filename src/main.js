@@ -7,6 +7,7 @@ import { dragEvents } from './drag-events.js';
 import { createDragRaceState, stepDragRace } from './drag-logic.js';
 import { parseDragRecords, recordDragTime } from './race-records.js';
 import { NOS_CAPACITY_SECONDS, NOS_KIT_COST, consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
+import { createTransmission, gearSpeedLimit, gearboxTypes } from './transmission.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -38,6 +39,14 @@ const trackTurnsElement = document.querySelector('#track-turns');
 const tuningPanel = document.querySelector('#tuning-controls');
 const tuneReadout = document.querySelector('#tune-readout');
 const applyTuneButton = document.querySelector('#apply-tune-button');
+const gearboxSelect = document.querySelector('#gearbox-select');
+const tunePowerElement = document.querySelector('#tune-power');
+const tunePowerDeltaElement = document.querySelector('#tune-power-delta');
+const tuneTorqueElement = document.querySelector('#tune-torque');
+const tuneTorqueDeltaElement = document.querySelector('#tune-torque-delta');
+const tune060Element = document.querySelector('#tune-060');
+const tune0100Element = document.querySelector('#tune-0100');
+const aeroEffectElement = document.querySelector('#aero-effect');
 const creditsElement = document.querySelector('#credits');
 const engineOutputElement = document.querySelector('#engine-output');
 const conditionElement = document.querySelector('#condition-label');
@@ -793,15 +802,15 @@ const corners = selectedTrackId === 'nordschleife'
   : Array.from({ length: 14 }, (_, index) => [`${selectedTrack.name.split(' ')[0].toUpperCase()} TURN ${index + 1}`, index / 14]);
 
 const engines = {
-  'i4-2.0': { name: '2.0L Inline-4', power: 200, mass: 145, cost: 0 },
-  'i4-2.5': { name: '2.5L Inline-4', power: 245, mass: 165, cost: 3500 },
-  'i6-3.0': { name: '3.0L Inline-6', power: 310, mass: 205, cost: 6500 },
-  'i6-4.0': { name: '4.0L Inline-6', power: 390, mass: 235, cost: 11500 },
-  'v8-5.0': { name: '5.0L V8', power: 430, mass: 245, cost: 14000 },
-  'v8-6.2': { name: '6.2L V8', power: 500, mass: 285, cost: 19000 },
-  'v12-6.0': { name: '6.0L V12', power: 560, mass: 315, cost: 28000 },
-  'vr6-3.2': { name: '3.2L VR6', power: 290, mass: 195, cost: 8000 },
-  'vr8-4.0': { name: '4.0L VR8', power: 390, mass: 235, cost: 14500 }
+  'i4-2.0': { name: '2.0L Inline-4', power: 200, torque: 190, mass: 145, cost: 0 },
+  'i4-2.5': { name: '2.5L Inline-4', power: 245, torque: 235, mass: 165, cost: 3500 },
+  'i6-3.0': { name: '3.0L Inline-6', power: 310, torque: 300, mass: 205, cost: 6500 },
+  'i6-4.0': { name: '4.0L Inline-6', power: 390, torque: 355, mass: 235, cost: 11500 },
+  'v8-5.0': { name: '5.0L V8', power: 430, torque: 410, mass: 245, cost: 14000 },
+  'v8-6.2': { name: '6.2L V8', power: 500, torque: 455, mass: 285, cost: 19000 },
+  'v12-6.0': { name: '6.0L V12', power: 560, torque: 440, mass: 315, cost: 28000 },
+  'vr6-3.2': { name: '3.2L VR6', power: 290, torque: 236, mass: 195, cost: 8000 },
+  'vr8-4.0': { name: '4.0L VR8', power: 390, torque: 310, mass: 235, cost: 14500 }
 };
 const inductions = {
   na: { name: 'Naturally aspirated', multiplier: 1, cost: 0, lag: 0 },
@@ -814,33 +823,33 @@ const tireCompounds = [
   { name: 'Slick', grip: 1.13 }
 ];
 const tuneSpecs = [
-  { group: 'Engine', key: 'ecu', label: 'ECU calibration', min: -5, max: 15, step: 1, value: 0, unit: '%', price: 450 },
-  { group: 'Engine', key: 'intake', label: 'Intake flow', min: 0, max: 10, step: 1, value: 0, unit: '%', price: 420 },
-  { group: 'Engine', key: 'exhaust', label: 'Exhaust flow', min: 0, max: 15, step: 1, value: 0, unit: '%', price: 450 },
-  { group: 'Engine', key: 'camshaft', label: 'Camshaft profile', min: -5, max: 15, step: 1, value: 0, unit: '%', price: 650 },
-  { group: 'Engine', key: 'fuel', label: 'Fuel system', min: -5, max: 15, step: 1, value: 0, unit: '%', price: 540 },
-  { group: 'Engine', key: 'ignition', label: 'Ignition timing', min: -5, max: 15, step: 1, value: 0, unit: '°', price: 500 },
-  { group: 'Engine', key: 'boost', label: 'Boost pressure', min: 0, max: 24, step: 1, value: 0, unit: ' psi', price: 350 },
-  { group: 'Engine', key: 'cooling', label: 'Cooling capacity', min: 0, max: 100, step: 1, value: 50, unit: '%', price: 65 },
-  { group: 'Tires', key: 'compound', label: 'Tire compound', min: 0, max: 2, step: 1, value: 1, options: tireCompounds.map(({ name }) => name), price: 1800 },
-  { group: 'Tires', key: 'pressure', label: 'Cold pressure', min: 18, max: 38, step: 1, value: 27, unit: ' psi', price: 140 },
-  { group: 'Tires', key: 'tireWidth', label: 'Tire width', min: 225, max: 345, step: 5, value: 275, unit: ' mm', price: 800 },
-  { group: 'Suspension', key: 'springRate', label: 'Spring rate', min: -30, max: 30, step: 1, value: 0, unit: '%', price: 210 },
-  { group: 'Suspension', key: 'damper', label: 'Damper stiffness', min: 10, max: 100, step: 1, value: 50, unit: '%', price: 55 },
-  { group: 'Suspension', key: 'antiRollBar', label: 'Anti-roll bars', min: 0, max: 100, step: 1, value: 50, unit: '%', price: 65 },
-  { group: 'Suspension', key: 'rideHeight', label: 'Ride height', min: 60, max: 140, step: 1, value: 100, unit: ' mm', price: 40 },
-  { group: 'Suspension', key: 'camber', label: 'Wheel camber', min: -4, max: 0, step: 0.1, value: -1.5, unit: '°', price: 70 },
-  { group: 'Suspension', key: 'toe', label: 'Wheel toe', min: -0.3, max: 0.3, step: 0.05, value: 0, unit: '°', price: 240 },
-  { group: 'Drivetrain', key: 'diffLock', label: 'Differential lock', min: 0, max: 100, step: 1, value: 35, unit: '%', price: 60 },
-  { group: 'Drivetrain', key: 'finalDrive', label: 'Final drive ratio', min: 0.75, max: 1.3, step: 0.01, value: 1, unit: '×', price: 250 },
-  { group: 'Drivetrain', key: 'gearSpacing', label: 'Gear spacing', min: 0.8, max: 1.2, step: 0.01, value: 1, unit: '×', price: 220 },
-  { group: 'Drivetrain', key: 'clutchCapacity', label: 'Clutch capacity', min: 250, max: 900, step: 25, value: 550, unit: ' Nm', price: 35 },
-  { group: 'Brakes', key: 'brakeBias', label: 'Front brake bias', min: 45, max: 70, step: 1, value: 60, unit: '%', price: 100 },
-  { group: 'Brakes', key: 'brakePressure', label: 'Brake pressure', min: 70, max: 120, step: 1, value: 100, unit: '%', price: 120 },
-  { group: 'Brakes', key: 'brakePads', label: 'Brake pad compound', min: 0, max: 2, step: 1, value: 1, options: ['Street', 'Sport', 'Race'], price: 1600 },
-  { group: 'Aerodynamics', key: 'frontDownforce', label: 'Front aero load', min: 0, max: 100, step: 1, value: 35, unit: '%', price: 75 },
-  { group: 'Aerodynamics', key: 'rearDownforce', label: 'Rear aero load', min: 0, max: 100, step: 1, value: 45, unit: '%', price: 75 },
-  { group: 'Aerodynamics', key: 'wingAngle', label: 'Rear wing tilt', min: -5, max: 20, step: 1, value: 5, unit: '°', price: 120 }
+  { group: 'Engine', key: 'ecu', label: 'ECU calibration', min: -5, max: 15, step: 1, value: 0, unit: '%' },
+  { group: 'Engine', key: 'intake', label: 'Intake flow', min: 0, max: 10, step: 1, value: 0, unit: '%' },
+  { group: 'Engine', key: 'exhaust', label: 'Exhaust flow', min: 0, max: 15, step: 1, value: 0, unit: '%' },
+  { group: 'Engine', key: 'camshaft', label: 'Camshaft profile', min: -5, max: 15, step: 1, value: 0, unit: '%' },
+  { group: 'Engine', key: 'fuel', label: 'Fuel system', min: -5, max: 15, step: 1, value: 0, unit: '%' },
+  { group: 'Engine', key: 'ignition', label: 'Ignition timing', min: -5, max: 15, step: 1, value: 0, unit: '°' },
+  { group: 'Engine', key: 'boost', label: 'Boost pressure', min: 0, max: 24, step: 1, value: 0, unit: ' psi' },
+  { group: 'Engine', key: 'cooling', label: 'Cooling capacity', min: 0, max: 100, step: 1, value: 50, unit: '%' },
+  { group: 'Tires', key: 'compound', label: 'Tire compound', min: 0, max: 2, step: 1, value: 1, options: tireCompounds.map(({ name }) => name) },
+  { group: 'Tires', key: 'pressure', label: 'Cold pressure', min: 18, max: 38, step: 1, value: 27, unit: ' psi' },
+  { group: 'Tires', key: 'tireWidth', label: 'Tire width', min: 225, max: 345, step: 5, value: 275, unit: ' mm' },
+  { group: 'Suspension', key: 'springRate', label: 'Spring rate', min: -30, max: 30, step: 1, value: 0, unit: '%' },
+  { group: 'Suspension', key: 'damper', label: 'Damper stiffness', min: 10, max: 100, step: 1, value: 50, unit: '%' },
+  { group: 'Suspension', key: 'antiRollBar', label: 'Anti-roll bars', min: 0, max: 100, step: 1, value: 50, unit: '%' },
+  { group: 'Suspension', key: 'rideHeight', label: 'Ride height', min: 60, max: 140, step: 1, value: 100, unit: ' mm' },
+  { group: 'Suspension', key: 'camber', label: 'Wheel camber', min: -4, max: 0, step: 0.1, value: -1.5, unit: '°' },
+  { group: 'Suspension', key: 'toe', label: 'Wheel toe', min: -0.3, max: 0.3, step: 0.05, value: 0, unit: '°' },
+  { group: 'Drivetrain', key: 'diffLock', label: 'Differential lock', min: 0, max: 100, step: 1, value: 35, unit: '%' },
+  { group: 'Drivetrain', key: 'finalDrive', label: 'Final drive ratio', min: 0.75, max: 1.3, step: 0.01, value: 1, unit: '×' },
+  { group: 'Drivetrain', key: 'gearSpacing', label: 'Gear spacing', min: 0.8, max: 1.2, step: 0.01, value: 1, unit: '×' },
+  { group: 'Drivetrain', key: 'clutchCapacity', label: 'Clutch capacity', min: 250, max: 900, step: 25, value: 550, unit: ' Nm' },
+  { group: 'Brakes', key: 'brakeBias', label: 'Front brake bias', min: 45, max: 70, step: 1, value: 60, unit: '%' },
+  { group: 'Brakes', key: 'brakePressure', label: 'Brake pressure', min: 70, max: 120, step: 1, value: 100, unit: '%' },
+  { group: 'Brakes', key: 'brakePads', label: 'Brake pad compound', min: 0, max: 2, step: 1, value: 1, options: ['Street', 'Sport', 'Race'] },
+  { group: 'Aerodynamics', key: 'frontDownforce', label: 'Front aero load', min: 0, max: 100, step: 1, value: 35, unit: '%' },
+  { group: 'Aerodynamics', key: 'rearDownforce', label: 'Rear aero load', min: 0, max: 100, step: 1, value: 45, unit: '%' },
+  { group: 'Aerodynamics', key: 'wingAngle', label: 'Rear wing tilt', min: -5, max: 20, step: 1, value: 5, unit: '°' }
 ];
 const defaultTune = Object.fromEntries(tuneSpecs.map(({ key, value }) => [key, value]));
 
@@ -857,15 +866,43 @@ function formatTuneValue(spec, value) {
   return spec.options ? spec.options[value] : `${Number(value.toFixed(2))}${spec.unit ?? ''}`;
 }
 
-function tuneCost(fromTune, toTune) {
-  return tuneSpecs.reduce((total, spec) => {
-    const steps = Math.abs(toTune[spec.key] - fromTune[spec.key]) / spec.step;
-    return total + Math.round(steps) * spec.price;
-  }, 0);
+let draftTransmission = createTransmission();
+
+function buildRatioControls(transmission) {
+  const fieldset = tuningPanel.querySelector('[data-ratio-controls]');
+  fieldset.replaceChildren();
+  const legend = document.createElement('legend');
+  legend.textContent = 'Gear ratios';
+  fieldset.append(legend);
+  transmission.ratios.forEach((ratio, index) => {
+    const label = document.createElement('label');
+    label.className = 'tune-control';
+    const heading = document.createElement('span');
+    heading.textContent = transmission.ratios.length === 1 ? 'CVT drive ratio' : `Gear ${index + 1} ratio`;
+    const output = document.createElement('output');
+    output.dataset.ratioOutput = String(index);
+    output.value = `${ratio.toFixed(2)}:1`;
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = '0.4';
+    input.max = '4.5';
+    input.step = '0.01';
+    input.value = String(ratio);
+    input.dataset.gearRatio = String(index);
+    input.setAttribute('aria-label', heading.textContent);
+    label.append(heading, output, input);
+    fieldset.append(label);
+  });
 }
 
 function createTuningControls() {
   const groups = new Map();
+  gearboxSelect.replaceChildren(...Object.entries(gearboxTypes).map(([id, definition]) => {
+    const option = document.createElement('option');
+    option.value = id;
+    option.textContent = definition.name;
+    return option;
+  }));
   for (const spec of tuneSpecs) {
     if (!groups.has(spec.group)) {
       const fieldset = document.createElement('fieldset');
@@ -891,6 +928,10 @@ function createTuningControls() {
     label.append(heading, output, input);
     groups.get(spec.group).append(label);
   }
+  const ratioControls = document.createElement('fieldset');
+  ratioControls.dataset.ratioControls = '';
+  groups.get('Drivetrain').append(ratioControls);
+  buildRatioControls(draftTransmission);
 }
 
 function selectedTune() {
@@ -900,8 +941,16 @@ function selectedTune() {
   ]));
 }
 
+function selectedTransmission() {
+  return createTransmission(
+    gearboxSelect.value,
+    [...tuningPanel.querySelectorAll('[data-gear-ratio]')].map((input) => Number(input.value))
+  );
+}
+
 function previewTune() {
   const requested = selectedTune();
+  draftTransmission = selectedTransmission();
   for (const spec of tuneSpecs) {
     const output = tuningPanel.querySelector(`[data-tune-output="${spec.key}"]`);
     output.value = formatTuneValue(spec, requested[spec.key]);
@@ -911,10 +960,36 @@ function previewTune() {
       output.value += input.disabled ? ' · INDUCTION REQUIRED' : '';
     }
   }
-  const cost = tuneCost(activeGarageCar.tune, requested);
-  tuneReadout.textContent = `SETUP COST €${cost.toLocaleString('en-US')}`;
-  applyTuneButton.textContent = cost ? `INSTALL SETUP · €${cost.toLocaleString('en-US')}` : 'SETUP ALREADY INSTALLED';
-  applyTuneButton.disabled = cost === 0 || cost > garageState.credits;
+  for (const input of tuningPanel.querySelectorAll('[data-gear-ratio]')) {
+    tuningPanel.querySelector(`[data-ratio-output="${input.dataset.gearRatio}"]`).value = `${Number(input.value).toFixed(2)}:1`;
+  }
+  const previewCar = {
+    ...activeGarageCar,
+    engine: engines[engineSelect.value] ? engineSelect.value : activeGarageCar.engine,
+    induction: inductions[inductionSelect.value] ? inductionSelect.value : activeGarageCar.induction
+  };
+  const before = installedPerformance(activeGarageCar, activeGarageCar.tune);
+  const after = installedPerformance(previewCar, requested);
+  tunePowerElement.textContent = `${before.power} → ${after.power} HP`;
+  const powerDelta = after.power - before.power;
+  tunePowerDeltaElement.textContent = `${signedDelta(powerDelta)} HP`;
+  tunePowerDeltaElement.dataset.change = powerDelta > 0 ? 'up' : powerDelta < 0 ? 'down' : 'same';
+  tuneTorqueElement.textContent = `${before.torque} → ${after.torque} lb-ft`;
+  const torqueDelta = after.torque - before.torque;
+  tuneTorqueDeltaElement.textContent = `${signedDelta(torqueDelta)} lb-ft`;
+  tuneTorqueDeltaElement.dataset.change = torqueDelta > 0 ? 'up' : torqueDelta < 0 ? 'down' : 'same';
+  const stats = calculateVehicleStats(previewCar, requested, draftTransmission);
+  const zeroToSixty = accelerationTime(60, stats);
+  const zeroToHundred = accelerationTime(100, stats);
+  tune060Element.textContent = Number.isFinite(zeroToSixty) ? `${zeroToSixty.toFixed(2)} sec` : 'N/A';
+  tune0100Element.textContent = Number.isFinite(zeroToHundred) ? `${zeroToHundred.toFixed(2)} sec` : 'N/A';
+  const balancePercent = Math.round(Math.abs(stats.aeroBalance) * 100);
+  const aeroEffect = balancePercent < 2 ? 'NEUTRAL' : stats.aeroBalance < 0 ? `UNDERSTEER +${balancePercent}%` : `OVERSTEER +${balancePercent}%`;
+  aeroEffectElement.textContent = `AERO BALANCE · ${aeroEffect} · AFFECTS HIGH-SPEED GRIP & DRAG`;
+  aeroEffectElement.dataset.balance = balancePercent < 2 ? 'neutral' : stats.aeroBalance < 0 ? 'understeer' : 'oversteer';
+  tuneReadout.textContent = 'FREE TUNING · SAVE TO THIS CAR';
+  applyTuneButton.textContent = 'SAVE SETUP';
+  applyTuneButton.disabled = false;
 }
 
 let vehicle = vehicles['911-gt3'];
@@ -940,6 +1015,7 @@ garageState.cars = garageState.cars
       condition: THREE.MathUtils.clamp(Number.isFinite(condition) ? condition : 100, 1, 100),
       engine: engines[carState.engine] ? carState.engine : vehicles[carState.id].stockEngine,
       induction: inductions[carState.induction] ? carState.induction : vehicles[carState.id].stockInduction,
+      transmission: createTransmission(carState.transmission?.type, carState.transmission?.ratios),
       ...normalizeNos(carState.nosInstalled, carState.nosCharge),
       tune: normalizeTune(carState.tune, { ...defaultTune, ...vehicles[carState.id].factoryTune })
     };
@@ -958,10 +1034,9 @@ function saveGarage() {
   }
 }
 
-function installedPower(carState) {
+function installedPerformance(carState, tune = carState.tune ?? defaultTune) {
   const engine = engines[carState.engine];
   const induction = inductions[carState.induction];
-  const tune = carState.tune ?? defaultTune;
   const conditionFactor = 0.55 + carState.condition * 0.0045;
   const partsMultiplier =
     (1 + tune.ecu / 100) *
@@ -975,7 +1050,70 @@ function installedPower(carState) {
     : carState.induction === 'supercharger'
       ? 1 + tune.boost * 0.004
       : 1;
-  return Math.round(engine.power * induction.multiplier * partsMultiplier * boostMultiplier * conditionFactor);
+  return {
+    power: Math.round(engine.power * induction.multiplier * partsMultiplier * boostMultiplier * conditionFactor),
+    torque: Math.round(engine.torque * induction.multiplier * partsMultiplier * boostMultiplier * conditionFactor)
+  };
+}
+
+function installedPower(carState) {
+  return installedPerformance(carState).power;
+}
+
+function signedDelta(value) {
+  return `${value > 0 ? '+' : ''}${value}`;
+}
+
+function calculateVehicleStats(carState, tune = carState.tune, transmission = carState.transmission) {
+  const base = vehicles[carState.id];
+  const engine = engines[carState.engine];
+  const power = installedPerformance(carState, tune).power;
+  const gearbox = createTransmission(transmission?.type, transmission?.ratios);
+  const gearboxDefinition = gearboxTypes[gearbox.type];
+  const mass = base.mass + engine.mass - 205 +
+    (carState.induction === 'turbo' ? 45 : carState.induction === 'supercharger' ? 32 : 0);
+  const powerRatio = power / base.power;
+  const brakeEfficiency = Math.max(0.82, 1 - Math.abs(tune.brakeBias - 60) * 0.006);
+  const brakePadMultiplier = [0.92, 1, 1.12][tune.brakePads];
+  const clutchGrip = 0.9 + Math.min(1, tune.clutchCapacity / Math.max(1, power)) * 0.1;
+  const tirePressureGrip = Math.max(0.82, 1 - Math.abs(tune.pressure - 27) * 0.008);
+  const camberGrip = Math.max(0.88, 1 - Math.abs(tune.camber + 2.2) * 0.025);
+  const rideHeightGrip = 1 + (100 - tune.rideHeight) * 0.0008;
+  const springGrip = 1 + tune.springRate * 0.001 + (tune.antiRollBar - 50) * 0.00035;
+  const tireWidthGrip = 1 + (tune.tireWidth - 275) * 0.00045;
+  const aeroDrag = (tune.frontDownforce + tune.rearDownforce) * 0.00025 + Math.max(0, tune.wingAngle) * 0.001;
+  const frontLoad = base.frontWeight * 100 + tune.frontDownforce;
+  const rearLoad = (1 - base.frontWeight) * 100 + tune.rearDownforce;
+  const aeroBalance = frontLoad / (frontLoad + rearLoad) - base.frontWeight;
+  const firstGearMultiplier = gearboxDefinition.type === 'cvt'
+    ? gearbox.ratios[0] / 2.8
+    : gearbox.ratios[0] / 3.2;
+  const topGearMultiplier = gearboxDefinition.type === 'cvt'
+    ? 2.8 / gearbox.ratios[0]
+    : 0.8 / gearbox.ratios.at(-1);
+  const gearboxResponse = gearboxDefinition.type === 'dct' ? 1.04 : gearboxDefinition.type === 'automatic' ? 0.98 : 1;
+  return {
+    power,
+    mass,
+    aeroDrag,
+    aeroBalance,
+    maxSpeed: base.maxSpeed * Math.sqrt(powerRatio) * (1.15 - tune.finalDrive * 0.15) *
+      (0.95 + tune.gearSpacing * 0.05) * (1 - aeroDrag) * topGearMultiplier,
+    acceleration: base.acceleration * powerRatio * base.mass / mass * tune.finalDrive *
+      (1.3 - tune.gearSpacing * 0.3) * (1 + tune.diffLock * 0.00015) * clutchGrip *
+      firstGearMultiplier * gearboxResponse,
+    braking: base.braking * Math.sqrt(base.mass / mass) * brakeEfficiency * brakePadMultiplier * tune.brakePressure / 100,
+    maxLateralG: base.maxLateralG * (0.72 + carState.condition * 0.0028) *
+      tireCompounds[tune.compound].grip * tirePressureGrip * camberGrip * rideHeightGrip * springGrip * tireWidthGrip
+  };
+}
+
+function accelerationTime(mph, stats) {
+  const targetSpeed = mph * 0.44704;
+  if (stats.maxSpeed < targetSpeed || stats.acceleration <= 0) return Infinity;
+  const averageAcceleration = stats.acceleration * (mph <= 60 ? 0.88 : 0.72);
+  const aeroPenalty = 1 + stats.aeroDrag * (mph / 100) ** 2;
+  return targetSpeed / averageAcceleration * aeroPenalty;
 }
 
 function installationCost(engineId, inductionId) {
@@ -988,32 +1126,8 @@ function repairCost(carState) {
 
 function updateVehicleStats() {
   const base = vehicles[activeGarageCar.id];
-  const engine = engines[activeGarageCar.engine];
   const tune = activeGarageCar.tune;
-  const power = installedPower(activeGarageCar);
-  const mass = base.mass + engine.mass - 205 + (activeGarageCar.induction === 'turbo' ? 45 : activeGarageCar.induction === 'supercharger' ? 32 : 0);
-  const powerRatio = power / base.power;
-  const brakeEfficiency = Math.max(0.82, 1 - Math.abs(tune.brakeBias - 60) * 0.006);
-  const brakePadMultiplier = [0.92, 1, 1.12][tune.brakePads];
-  const clutchGrip = 0.9 + Math.min(1, tune.clutchCapacity / Math.max(1, power)) * 0.1;
-  const tirePressureGrip = Math.max(0.82, 1 - Math.abs(tune.pressure - 27) * 0.008);
-  const camberGrip = Math.max(0.88, 1 - Math.abs(tune.camber + 2.2) * 0.025);
-  const rideHeightGrip = 1 + (100 - tune.rideHeight) * 0.0008;
-  const springGrip = 1 + tune.springRate * 0.001 + (tune.antiRollBar - 50) * 0.00035;
-  const tireWidthGrip = 1 + (tune.tireWidth - 275) * 0.00045;
-  const aeroDrag = (tune.frontDownforce + tune.rearDownforce) * 0.00025 + Math.max(0, tune.wingAngle) * 0.001;
-  vehicle = {
-    ...base,
-    power,
-    mass,
-    maxSpeed: base.maxSpeed * Math.sqrt(powerRatio) * (1.15 - tune.finalDrive * 0.15) *
-      (0.95 + tune.gearSpacing * 0.05) * (1 - aeroDrag),
-    acceleration: base.acceleration * powerRatio * base.mass / mass * tune.finalDrive *
-      (1.3 - tune.gearSpacing * 0.3) * (1 + tune.diffLock * 0.00015) * clutchGrip,
-    braking: base.braking * Math.sqrt(base.mass / mass) * brakeEfficiency * brakePadMultiplier * tune.brakePressure / 100,
-    maxLateralG: base.maxLateralG * (0.72 + activeGarageCar.condition * 0.0028) *
-      tireCompounds[tune.compound].grip * tirePressureGrip * camberGrip * rideHeightGrip * springGrip * tireWidthGrip
-  };
+  vehicle = { ...base, ...calculateVehicleStats(activeGarageCar, tune, activeGarageCar.transmission) };
 }
 
 function rebuildPlayerModel() {
@@ -1117,6 +1231,9 @@ function refreshGarage() {
   for (const spec of tuneSpecs) {
     tuningPanel.querySelector(`[data-tune-input="${spec.key}"]`).value = String(activeGarageCar.tune[spec.key]);
   }
+  draftTransmission = createTransmission(activeGarageCar.transmission.type, activeGarageCar.transmission.ratios);
+  gearboxSelect.value = draftTransmission.type;
+  buildRatioControls(draftTransmission);
   previewTune();
   rebuildPlayerModel();
   saveGarage();
@@ -1441,6 +1558,8 @@ function updateDragRace(dt) {
   const throttle = keys.has('w') || keys.has('arrowup') ? 1 : 0;
   const braking = keys.has('s') || keys.has('arrowdown') || keys.has(' ');
   const nosActive = applyNitrous(dt, throttle);
+  const gearbox = gearboxTypes[activeGarageCar.transmission.type];
+  const gearRatio = activeGarageCar.transmission.ratios[Math.min(currentGear - 1, activeGarageCar.transmission.ratios.length - 1)];
   const induction = inductions[activeGarageCar.induction];
   engineBoost = induction.lag
     ? THREE.MathUtils.damp(engineBoost, throttle > 0 ? 1 : 0, 1 / induction.lag, dt)
@@ -1451,9 +1570,11 @@ function updateDragRace(dt) {
     dt,
     throttle,
     braking,
-    acceleration: vehicle.acceleration * powerDelivery * (nosActive ? 1.45 : 1),
+    acceleration: vehicle.acceleration * (gearbox.type === 'cvt' ? gearRatio / 2.8 * 1.12 : gearRatio / activeGarageCar.transmission.ratios[0]) *
+      powerDelivery * (nosActive ? 1.45 : 1),
     brakePower: vehicle.braking * 1.55,
-    maxSpeed: vehicle.maxSpeed
+    maxSpeed: gearSpeedLimit(vehicle.maxSpeed, activeGarageCar.transmission, currentGear),
+    aeroDrag: vehicle.aeroDrag
   });
   speed = dragRaceState.speed;
   elapsed = dragRaceState.elapsed;
@@ -1773,14 +1894,24 @@ function update(dt) {
       speed = Math.sign(speed) * Math.max(0, speedMagnitude - vehicle.braking * dt);
     } else if (throttle !== 0) {
       const reverseFactor = speed < 0 ? 0.52 : 1;
+      const transmission = activeGarageCar.transmission;
+      const gearbox = gearboxTypes[transmission.type];
+      const gearRatio = transmission.ratios[Math.min(currentGear - 1, transmission.ratios.length - 1)];
+      const gearMultiplier = gearbox.type === 'cvt'
+        ? gearRatio / 2.8 * 1.12
+        : gearRatio / transmission.ratios[0];
       speed += throttle * vehicle.acceleration * reverseFactor * powerDelivery *
-        (nosActive ? 1.45 : 1) * dt;
+        gearMultiplier * (nosActive ? 1.45 : 1) * dt;
     }
     const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
     speed += -9.81 * Math.sin(grade) * (speed < 0 ? -1 : 1) * dt;
     speed -= Math.sign(speed) * drag * dt;
     if (braking && speed !== 0) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - vehicle.braking * 1.55 * dt);
-    speed = THREE.MathUtils.clamp(speed, -10, vehicle.maxSpeed);
+    speed = THREE.MathUtils.clamp(
+      speed,
+      -10,
+      gearSpeedLimit(vehicle.maxSpeed, activeGarageCar.transmission, currentGear)
+    );
     longitudinalAcceleration = dt > 0 ? (speed - speedBeforeUpdate) / dt : 0;
 
     const forwardSpeed = Math.abs(speed);
@@ -1796,9 +1927,9 @@ function update(dt) {
       const bankedLoad = 9.81 * Math.cos(bankAngle) + Math.abs(speed * yawRate) * Math.sin(Math.abs(bankAngle));
       const tireForceLimit = vehicle.mass * bankedLoad * vehicle.maxLateralG * surfaceGrip * Math.sqrt(1 - brakingDemand ** 2);
       const aeroSpeed = (forwardSpeed / vehicle.maxSpeed) ** 2;
-      const frontForceLimit = tireForceLimit * vehicle.frontWeight *
+      const frontForceLimit = tireForceLimit * vehicle.frontWeight * (1 + vehicle.aeroBalance * 0.55) *
         (1 + activeGarageCar.tune.frontDownforce * aeroSpeed * 0.001);
-      const rearForceLimit = tireForceLimit * (1 - vehicle.frontWeight) *
+      const rearForceLimit = tireForceLimit * (1 - vehicle.frontWeight) * (1 - vehicle.aeroBalance * 0.55) *
         (1 + activeGarageCar.tune.rearDownforce * aeroSpeed * 0.001);
       const corneringStiffness = tireForceLimit / 0.18;
       const frontSlip = steeringAngle - Math.atan2(lateralVelocity + frontAxle * yawRate, forwardSpeed);
@@ -1905,14 +2036,24 @@ function update(dt) {
   }
   if (!garageMode && activeRaceMode === 'circuit') placeCar(point, dt);
   updateCamera(dt, point);
-  const kmh = Math.round(Math.abs(speed) * 3.6);
-  speedElement.textContent = String(kmh).padStart(3, '0');
+  const mph = Math.round(Math.abs(speed) * 2.236936);
+  speedElement.textContent = String(mph).padStart(3, '0');
   speedFill.style.width = `${Math.min(100, Math.abs(speed) / vehicle.maxSpeed * 100)}%`;
-  const speedFraction = Math.abs(speed) / vehicle.maxSpeed;
-  const shiftPoints = [0.11, 0.23, 0.37, 0.53, 0.71];
-  if (speed > 0.5 && currentGear < 6 && speedFraction > shiftPoints[currentGear - 1]) currentGear += 1;
-  else if (currentGear > 1 && speedFraction < shiftPoints[currentGear - 2] * 0.72) currentGear -= 1;
-  gearElement.textContent = speed < -0.5 ? 'REV' : speed < 1 ? 'N' : ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][currentGear - 1];
+  const transmission = activeGarageCar.transmission;
+  const gearbox = gearboxTypes[transmission.type];
+  if (speed > 0.5 && gearbox.type !== 'manual' && gearbox.type !== 'cvt') {
+    const currentRatio = transmission.ratios[currentGear - 1];
+    const topRatio = transmission.ratios.at(-1);
+    const upshiftSpeed = vehicle.maxSpeed * topRatio / currentRatio * 0.92;
+    if (speed > upshiftSpeed && currentGear < gearbox.gears) currentGear += 1;
+    else if (currentGear > 1) {
+      const lowerRatio = transmission.ratios[currentGear - 2];
+      const downshiftSpeed = vehicle.maxSpeed * topRatio / lowerRatio * 0.72;
+      if (speed < downshiftSpeed) currentGear -= 1;
+    }
+  }
+  const gearSuffix = currentGear === 1 ? 'ST' : currentGear === 2 ? 'ND' : currentGear === 3 ? 'RD' : 'TH';
+  gearElement.textContent = speed < -0.5 ? 'REV' : speed < 1 ? 'N' : gearbox.type === 'cvt' ? 'CVT' : `${currentGear}${gearSuffix}`;
   lapElement.textContent = formatTime(elapsed);
   cornerElement.textContent = activeRaceMode === 'drag' ? 'DRAG STRIP' : nearestCorner(progress);
   if (rivals.length) {
@@ -1936,16 +2077,10 @@ function previewEngineSetup() {
 
 function installTune() {
   const requested = selectedTune();
-  const cost = tuneCost(activeGarageCar.tune, requested);
-  if (cost === 0) return;
-  if (cost > garageState.credits) {
-    showToast('NOT ENOUGH CREDITS');
-    return;
-  }
-  garageState.credits -= cost;
   activeGarageCar.tune = requested;
+  activeGarageCar.transmission = selectedTransmission();
   refreshGarage();
-  showToast('FULL SETUP INSTALLED');
+  showToast('FREE SETUP SAVED TO THIS CAR');
 }
 
 document.querySelectorAll('[data-garage-view]').forEach((button) => {
@@ -1962,6 +2097,11 @@ engineSelect.addEventListener('change', previewEngineSetup);
 inductionSelect.addEventListener('change', previewEngineSetup);
 tuningPanel.addEventListener('input', previewTune);
 applyTuneButton.addEventListener('click', installTune);
+gearboxSelect.addEventListener('change', () => {
+  draftTransmission = createTransmission(gearboxSelect.value);
+  buildRatioControls(draftTransmission);
+  previewTune();
+});
 
 installEngineButton.addEventListener('click', () => {
   const cost = installationCost(engineSelect.value, inductionSelect.value);
@@ -2015,6 +2155,7 @@ marketList.addEventListener('click', (event) => {
     condition: listing.condition,
     engine: definition.stockEngine,
     induction: definition.stockInduction,
+    transmission: createTransmission(),
     nosInstalled: false,
     nosCharge: 0,
     tune: normalizeTune(undefined, { ...defaultTune, ...definition.factoryTune })
@@ -2166,8 +2307,15 @@ window.addEventListener('pointercancel', releaseTouchKey);
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (event.target instanceof Element && event.target.closest('input, select, textarea, button, a, [contenteditable="true"]')) return;
-  if (event.repeat && ['escape', 'c', 'r'].includes(key)) return;
+  if (event.repeat && ['escape', 'c', 'r', 'e', 'q'].includes(key)) return;
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'r'].includes(key)) event.preventDefault();
+  if ((key === 'e' || key === 'q') && lapStarted && !paused && !raceFinished &&
+      gearboxTypes[activeGarageCar.transmission.type].type === 'manual') {
+    event.preventDefault();
+    const gearCount = activeGarageCar.transmission.ratios.length;
+    currentGear = THREE.MathUtils.clamp(currentGear + (key === 'e' ? 1 : -1), 1, gearCount);
+    return;
+  }
   if (key === 'r') {
     recoverToTrack();
     return;

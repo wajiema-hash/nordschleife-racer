@@ -42,3 +42,14 @@ test('drag race finish is distance-gated, and braking reduces speed', () => {
   assert.equal(finishState.finished, true);
   assert.equal(stepDragRace(finishState, { dt: 1, throttle: 1, braking: false, acceleration: 30, brakePower: 12, maxSpeed: 90 }), finishState);
 });
+
+test('drag aero drag reduces high-speed acceleration', () => {
+  const state = { ...createDragRaceState(1000, 0), speed: 40 };
+  const withoutAero = stepDragRace(state, {
+    dt: 1, throttle: 1, braking: false, acceleration: 0, brakePower: 12, maxSpeed: 90
+  });
+  const withAero = stepDragRace(state, {
+    dt: 1, throttle: 1, braking: false, acceleration: 0, brakePower: 12, maxSpeed: 90, aeroDrag: 0.2
+  });
+  assert.ok(withAero.speed < withoutAero.speed);
+});

@@ -16,9 +16,9 @@ export function createDragRaceState(finishDistance, countdown = 3) {
   };
 }
 
-export function stepDragRace(state, { dt, throttle, braking, acceleration, brakePower, maxSpeed }) {
-  if (![dt, throttle, acceleration, brakePower, maxSpeed].every(Number.isFinite) ||
-      dt < 0 || acceleration < 0 || brakePower < 0 || maxSpeed <= 0) {
+export function stepDragRace(state, { dt, throttle, braking, acceleration, brakePower, maxSpeed, aeroDrag = 0 }) {
+  if (![dt, throttle, acceleration, brakePower, maxSpeed, aeroDrag].every(Number.isFinite) ||
+      dt < 0 || acceleration < 0 || brakePower < 0 || maxSpeed <= 0 || aeroDrag < 0) {
     throw new RangeError('Drag race step values must be finite and within valid ranges.');
   }
   if (state.finished || dt === 0) return state;
@@ -31,7 +31,7 @@ export function stepDragRace(state, { dt, throttle, braking, acceleration, brake
   if (!started) return { ...state, countdown };
 
   let speed = Math.min(maxSpeed, state.speed + Math.max(0, throttle) * acceleration * activeTime);
-  speed = Math.max(0, speed - (0.28 + speed * 0.008) * activeTime);
+  speed = Math.max(0, speed - (0.28 + speed * 0.008 + speed ** 2 * aeroDrag * 0.0005) * activeTime);
   if (braking) speed = Math.max(0, speed - brakePower * activeTime);
 
   const distance = state.distance + speed * activeTime;

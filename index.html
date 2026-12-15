@@ -21,7 +21,7 @@
       <section class="hud" id="hud" aria-live="polite">
         <div class="hud-left">
           <div class="speed-card">
-            <div class="speed-reading"><span id="speed">000</span><span class="speed-unit">KM/H</span></div>
+            <div class="speed-reading"><span id="speed">000</span><span class="speed-unit">MPH</span></div>
             <div class="speed-rule"><i id="speed-fill"></i></div>
             <div class="speed-foot"><span id="car-label">PORSCHE 911 GT3</span><span id="gear">N</span></div>
             <div class="nos-meter" id="nos-meter" role="meter" aria-label="Nitrous charge" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0">
@@ -37,7 +37,7 @@
       </section>
 
       <div class="corner-note"><span class="corner-line"></span><span id="corner-name">HATZENBACH</span><small>APPROACHING</small></div>
-      <div class="controls-hint"><kbd>W</kbd><span>THROTTLE</span><i></i><kbd>S</kbd><span>BRAKE / REVERSE</span><i></i><kbd>A</kbd><span>RIGHT</span><kbd>D</kbd><span>LEFT</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>SHIFT</kbd><span>NOS</span><i></i><kbd>C</kbd><span>CAMERA / HOOD</span><i></i><kbd>ESC</kbd><span>PAUSE</span></div>
+      <div class="controls-hint"><kbd>W</kbd><span>THROTTLE</span><i></i><kbd>S</kbd><span>BRAKE / REVERSE</span><i></i><kbd>A</kbd><span>RIGHT</span><kbd>D</kbd><span>LEFT</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>SHIFT</kbd><span>NOS</span><i></i><kbd>E / Q</kbd><span>MANUAL SHIFT</span><i></i><kbd>C</kbd><span>CAMERA / HOOD</span><i></i><kbd>ESC</kbd><span>PAUSE</span></div>
       <div class="touch-controls hidden" id="touch-controls" aria-label="Touch driving controls">
         <div class="steering-pad" role="group" aria-label="Steering">
           <button type="button" data-control-key="d" aria-label="Steer left">◀</button>
@@ -134,10 +134,20 @@
             <button type="button" class="install-button" id="nos-button">INSTALL NOS KIT</button>
             <section class="tuning-panel" aria-label="Vehicle tuning">
               <h2>FULL SETUP</h2>
-              <p>Adjust components, then pay to install your setup.</p>
+              <p>Preview performance, adjust each component, then save your free setup.</p>
+              <div class="tuning-performance" aria-live="polite">
+                <div><span>POWER</span><strong id="tune-power">—</strong><small id="tune-power-delta"></small></div>
+                <div><span>TORQUE</span><strong id="tune-torque">—</strong><small id="tune-torque-delta"></small></div>
+                <div><span>0–60 MPH</span><strong id="tune-060">—</strong></div>
+                <div><span>0–100 MPH</span><strong id="tune-0100">—</strong></div>
+              </div>
+              <p id="aero-effect" class="aero-effect">AERO BALANCE · NEUTRAL</p>
+              <label class="gearbox-control">GEARBOX
+                <select id="gearbox-select" aria-label="Gearbox"></select>
+              </label>
               <div id="tuning-controls"></div>
-              <div class="tune-readout"><span id="tune-readout">SETUP COST €0</span><span>PER-CAR SAVE</span></div>
-              <button type="button" class="install-button" id="apply-tune-button" disabled>INSTALL SETUP</button>
+              <div class="tune-readout"><span id="tune-readout">FREE TUNING · SAVE TO THIS CAR</span><span>PER-CAR SAVE</span></div>
+              <button type="button" class="install-button" id="apply-tune-button" disabled>SAVE SETUP</button>
             </section>
             <button class="start-button" id="start-button"><span>START YOUR LAP</span><b>→</b></button>
             <div class="start-meta"><span>STEER A / D</span><i></i><span>BUILD &amp; TUNE CARS</span><i></i><span>LOCAL GARAGE SAVE</span></div>
