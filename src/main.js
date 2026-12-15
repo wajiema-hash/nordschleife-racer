@@ -1335,6 +1335,39 @@ function togglePause() {
   updateEngineAudio();
 }
 
+function recoverToTrack() {
+  if (!lapStarted || paused || raceFinished) return;
+  clearDrivingKeys();
+  speed = 0;
+  lateralVelocity = 0;
+  yawRate = 0;
+  lateralAcceleration = 0;
+  longitudinalAcceleration = 0;
+  steer = 0;
+  crashContact = false;
+
+  if (activeRaceMode === 'drag') {
+    if (dragRaceState) dragRaceState = { ...dragRaceState, speed: 0 };
+    playerPosition.set(DRAG_LANES[3], 0, DRAG_GRID_START_Z + raceDistance);
+    heading = 0;
+    car.position.set(
+      DRAG_LANES[3],
+      0.12 + (activeGarageCar.tune.rideHeight - 100) * 0.0015,
+      DRAG_GRID_START_Z + raceDistance
+    );
+    car.rotation.set(0, 0, 0);
+    showToast('DRAG STRIP RECOVERY · SPEED RESET');
+    return;
+  }
+
+  const point = projectToTrack(playerPosition);
+  playerPosition.copy(point.point);
+  progress = ((point.index / samples) % 1 + 1) % 1;
+  heading = Math.atan2(point.tangent.x, point.tangent.z);
+  startGateArmed = false;
+  showToast('TRACK RECOVERY · RACE PROGRESS KEPT');
+}
+
 function cycleCamera() {
   if (!lapStarted || paused || raceFinished) return;
   cameraMode = (cameraMode + 1) % 4;
@@ -2000,10 +2033,11 @@ marketList.addEventListener('click', (event) => {
 marketSearch.addEventListener('input', () => renderMarket(garageView));
 marketClassFilter.addEventListener('change', () => renderMarket(garageView));
 
-document.querySelector('#start-button').addEventListener('click', (event) => {
+function startRace() {
   if (activeRaceMode === 'drag' && !activeDragEvent.classes.includes(vehicle.className)) return;
-  event.currentTarget.blur();
+  document.activeElement?.blur?.();
   clearDrivingKeys();
+  clock.getDelta();
   updateVehicleStats();
   raceDistance = 0;
   raceRouteDistance = 0;
@@ -2020,6 +2054,7 @@ document.querySelector('#start-button').addEventListener('click', (event) => {
   paused = false;
   dragRaceState = activeRaceMode === 'drag' ? createDragRaceState(activeDragEvent.distance, 3) : null;
   finishScreen.classList.add('hidden');
+  pauseScreen.classList.add('hidden');
   if (activeRaceMode === 'drag') {
     playerPosition.set(DRAG_LANES[3], 0, DRAG_GRID_START_Z);
     heading = 0;
@@ -2063,10 +2098,13 @@ document.querySelector('#start-button').addEventListener('click', (event) => {
   showToast(activeRaceMode === 'drag'
     ? 'DRAG TREE · HOLD W FOR GREEN'
     : rivals.length ? `GREEN FLAG · ${rivals.length + 1} CAR GRID` : 'LAP 1 · GREEN FLAG');
-});
+}
 
-document.querySelector('#finish-button').addEventListener('click', () => {
+document.querySelector('#start-button').addEventListener('click', startRace);
+
+function returnToGarage() {
   finishScreen.classList.add('hidden');
+  pauseScreen.classList.add('hidden');
   startScreen.classList.remove('hidden');
   lapStarted = false;
   paused = false;
@@ -2079,7 +2117,9 @@ document.querySelector('#finish-button').addEventListener('click', () => {
   clock.getDelta();
   setGarageMode(true);
   updateEngineAudio();
-});
+}
+
+document.querySelector('#finish-button').addEventListener('click', returnToGarage);
 
 trackSelect.addEventListener('change', () => {
   localStorage.setItem('nordschleife-track', trackSelect.value);
@@ -2098,6 +2138,8 @@ document.querySelector('#sound-toggle').addEventListener('click', (event) => {
 touchCameraButton.addEventListener('click', cycleCamera);
 touchPauseButton.addEventListener('click', togglePause);
 document.querySelector('#pause-resume-button').addEventListener('click', togglePause);
+document.querySelector('#pause-restart-button').addEventListener('click', startRace);
+document.querySelector('#pause-abandon-button').addEventListener('click', returnToGarage);
 
 touchControls.addEventListener('pointerdown', (event) => {
   const control = event.target.closest('button');
@@ -2124,8 +2166,12 @@ window.addEventListener('pointercancel', releaseTouchKey);
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (event.target instanceof Element && event.target.closest('input, select, textarea, button, a, [contenteditable="true"]')) return;
-  if (event.repeat && (key === 'escape' || key === 'c')) return;
-  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
+  if (event.repeat && ['escape', 'c', 'r'].includes(key)) return;
+  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'r'].includes(key)) event.preventDefault();
+  if (key === 'r') {
+    recoverToTrack();
+    return;
+  }
   if (lapStarted && !paused && !raceFinished) keys.add(key);
   if (key === 'escape' && lapStarted && !raceFinished) {
     togglePause();

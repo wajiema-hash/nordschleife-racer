@@ -25,7 +25,8 @@ StackBlitz installs the dependencies and starts the dev server automatically on 
 - **Space:** handbrake
 - **Shift:** use installed NOS while accelerating
 - **C:** cycle chase, high, close, and hood cameras
-- **Esc:** pause / resume
+- **Esc:** open the pause menu; resume, restart, or abandon the race
+- **R:** recover to the nearest point on the circuit (or reset to your current position on the drag strip)
 - **Touch screens:** on-screen steering, throttle, brake, NOS, camera, and pause controls
 
 The game opens in a 3D showroom where you can orbit and zoom around your car. Use the searchable, class-filtered dealership to buy new cars or browse the junkyard for cheap project cars. The 57-car roster spans 11 classes, with at least five cars in every class; GT3 has seven and GT4 has five. The roster includes GTE, LMGT3, Hypercar, LMP2, Supercar, Sports Car, Touring, Cup, and Rally entries. Cars use 54 distinct procedural models inspired by real and fictional designs, with car-specific factory engines, induction, and setup. Every car keeps its own factory tune, installed setup, and NOS kit/charge in the local garage save; older saves are upgraded to the selected car's own baseline tune. Nine inline-four, inline-six, V8, V12, and VR engine variants can be installed with naturally aspirated, turbocharged, or supercharged induction. NOS can be installed and refilled separately for every car, with a six-second bottle activated by Shift. A car can race at any condition; damage reduces output and grip, while repairs remain optional. Off-track excursions and barrier hits damage the active car and reduce its performance. One-lap races match the selected class, award position-based prize money, and return a results screen; free-drive laps pay a smaller completion bonus.
