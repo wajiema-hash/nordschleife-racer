@@ -73,6 +73,7 @@ h1 em{font-style:normal;color:var(--acid)}
 .garage-controls select{width:100%;height:39px;padding:0 30px 0 11px;border:1px solid rgba(255,255,255,.22);border-radius:0;background:rgba(12,16,12,.82);color:#f5f4ed;font:10px 'DM Mono',monospace;letter-spacing:.02em}
 .garage-controls select:focus-visible{outline:1px solid var(--acid);outline-offset:2px}
 .sector-card .eyebrow i{font-style:normal;color:var(--acid);margin-left:5px}
+.sector-card>span:last-child b{font-weight:400;color:var(--acid)}
 @media(max-width:760px){.garage-controls{max-width:calc(100vw - 42px);gap:8px}.garage-controls label{font-size:7px}.garage-controls select{font-size:9px;padding-left:7px}.start-copy p{max-width:88vw}.controls-hint i:last-of-type,.controls-hint kbd:nth-of-type(8),.controls-hint kbd:nth-of-type(8)+span{display:none}}
 .start-screen{overflow:auto;align-items:flex-start}
 .start-copy{width:min(540px,48vw);margin-top:7vh;padding-bottom:24px}
@@ -100,4 +101,9 @@ h1 em{font-style:normal;color:var(--acid)}
 .market-card button,.repair-button,.install-button{width:100%;height:30px;border:1px solid rgba(213,255,57,.55);background:rgba(213,255,57,.1);color:var(--acid);font:8px 'DM Mono',monospace;letter-spacing:.1em;cursor:pointer}
 .market-card button:disabled,.repair-button:disabled,.install-button:disabled{opacity:.42;cursor:not-allowed}
 .repair-button{margin-bottom:8px}
-@media(max-width:760px){.start-screen{align-items:flex-start}.start-copy{width:84vw;margin:74px 0 0 8vw;padding-bottom:75px}.start-copy h1{font-size:62px}.market-panel{max-height:32vh}.market-list{grid-template-columns:1fr 1fr}.start-meta{font-size:6px;gap:5px}}
+.finish-screen{position:absolute;z-index:6;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;background:rgba(9,12,9,.82);backdrop-filter:blur(8px)}
+.finish-screen h2{margin:18px 0 8px;color:var(--acid);font:800 clamp(72px,13vw,150px)/.9 'Barlow Condensed',sans-serif}
+.finish-screen p{margin:0 0 28px;color:rgba(255,255,255,.72);font:11px 'DM Mono',monospace;letter-spacing:.14em}
+.finish-screen .start-button{min-width:240px}
+button:disabled{opacity:.48;cursor:not-allowed}
+@media(max-width:760px){.start-screen{align-items:flex-start}.start-copy{width:84vw;margin:74px 0 0 8vw;padding-bottom:75px}.start-copy h1{font-size:62px}.market-panel{max-height:32vh}.market-list{grid-template-columns:1fr 1fr}.start-meta{font-size:6px;gap:5px}.controls-hint{width:calc(100vw - 20px);justify-content:center;flex-wrap:wrap;white-space:normal;bottom:8px;font-size:6px}.controls-hint span{margin:0 3px}.controls-hint i{margin:0 3px}}

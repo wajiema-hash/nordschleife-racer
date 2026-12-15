@@ -9,6 +9,7 @@ const speedFill = document.querySelector('#speed-fill');
 const carLabel = document.querySelector('#car-label');
 const classLabel = document.querySelector('#class-label');
 const racePositionElement = document.querySelector('#race-position');
+const raceConditionElement = document.querySelector('#race-condition');
 const carSelect = document.querySelector('#car-select');
 const opponentSelect = document.querySelector('#opponent-select');
 const engineSelect = document.querySelector('#engine-select');
@@ -28,6 +29,9 @@ const gearElement = document.querySelector('#gear');
 const cornerElement = document.querySelector('#corner-name');
 const startScreen = document.querySelector('#start-screen');
 const pauseScreen = document.querySelector('#pause-screen');
+const finishScreen = document.querySelector('#finish-screen');
+const finishTitle = document.querySelector('#finish-title');
+const finishDetail = document.querySelector('#finish-detail');
 const toast = document.querySelector('#toast');
 
 const scene = new THREE.Scene();
@@ -390,14 +394,14 @@ function createRival(index, count) {
   const group = new THREE.Group();
   const color = [0x1767a6, 0xd13826, 0xe6e1d3, 0x4c6c47, 0x8e3f77, 0xc28b27][index % 6];
   const rivalBody = new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.35, side: THREE.DoubleSide });
-  const rivalVehicleIds = Object.keys(vehicles);
-  const rivalVehicle = vehicles[rivalVehicleIds[(index + 1) % rivalVehicleIds.length]];
+  const classEntries = Object.entries(vehicles).filter(([, rivalVehicle]) => rivalVehicle.className === vehicle.className);
+  const [rivalId, rivalVehicle] = classEntries[(index + 1) % classEntries.length] ?? Object.entries(vehicles)[index % Object.keys(vehicles).length];
   const wheels = buildCarModel(group, rivalBody, rivalVehicle.shape);
   scene.add(group);
   const distance = (index - (count - 1) / 2) * 11;
   const lane = index % 2 === 0 ? -3.1 : 3.1;
-  const pace = vehicle.maxSpeed * (0.69 + random() * 0.1);
-  return { group, wheels, distance, lane, speed: 0, targetSpeed: pace };
+  const pace = vehicle.maxSpeed * (0.88 + random() * 0.16);
+  return { group, wheels, distance, lane, speed: 0, targetSpeed: pace, carId: rivalId };
 }
 
 function setGrid() {
@@ -489,7 +493,7 @@ try {
 } catch (error) {
   console.warn('Saved garage data could not be read; starting a fresh garage.', error);
 }
-if (!garageState || !Array.isArray(garageState.cars) || !garageState.cars.some((carState) => vehicles[carState.id])) {
+if (!garageState || !Array.isArray(garageState.cars) || !garageState.cars.some((carState) => carState && vehicles[carState.id])) {
   garageState = {
     credits: 80000,
     activeCar: '911-gt3',
@@ -497,14 +501,18 @@ if (!garageState || !Array.isArray(garageState.cars) || !garageState.cars.some((
   };
 }
 garageState.cars = garageState.cars
-  .filter((carState) => vehicles[carState.id])
-  .map((carState) => ({
-    id: carState.id,
-    condition: THREE.MathUtils.clamp(Number(carState.condition) || 100, 1, 100),
-    engine: engines[carState.engine] ? carState.engine : 'i4-2.0',
-    induction: inductions[carState.induction] ? carState.induction : 'na'
-  }));
-garageState.credits = Math.max(0, Math.floor(Number(garageState.credits) || 0));
+  .filter((carState) => carState && vehicles[carState.id])
+  .map((carState) => {
+    const condition = Number(carState.condition);
+    return {
+      id: carState.id,
+      condition: THREE.MathUtils.clamp(Number.isFinite(condition) ? condition : 100, 1, 100),
+      engine: engines[carState.engine] ? carState.engine : 'i4-2.0',
+      induction: inductions[carState.induction] ? carState.induction : 'na'
+    };
+  });
+const savedCredits = Number(garageState.credits);
+garageState.credits = Math.max(0, Math.floor(Number.isFinite(savedCredits) ? savedCredits : 80000));
 let activeGarageCar = garageState.cars.find((carState) => carState.id === garageState.activeCar) ?? garageState.cars[0];
 garageState.activeCar = activeGarageCar.id;
 
@@ -579,6 +587,7 @@ function refreshGarage() {
   installEngineButton.textContent = installCost ? `INSTALL ENGINE / INDUCTION · €${installCost.toLocaleString('en-US')}` : 'KEEP INSTALLED ENGINE';
   installEngineButton.disabled = requestedEngine === activeGarageCar.engine && requestedInduction === activeGarageCar.induction || installCost > garageState.credits;
   conditionElement.textContent = `CONDITION ${activeGarageCar.condition}%`;
+  raceConditionElement.textContent = `CAR ${Math.floor(activeGarageCar.condition)}%`;
   const needsRepair = activeGarageCar.condition < 90;
   repairButton.classList.toggle('hidden', !needsRepair);
   repairButton.textContent = `RESTORE TO 100% · €${repairCost(activeGarageCar).toLocaleString('en-US')}`;
@@ -645,6 +654,9 @@ let longitudinalAcceleration = 0;
 let engineBoost = 0;
 let lapStarted = false;
 let paused = false;
+let raceFinished = false;
+let crashContact = false;
+let currentGear = 1;
 let cameraMode = 0;
 let elapsed = 0;
 const savedBestLap = localStorage.getItem('nordschleife-best-lap');
@@ -673,6 +685,7 @@ function startEngineAudio() {
     oscillator.start();
   }
   audioContext.resume();
+  gainNode.gain.setTargetAtTime(soundEnabled ? 0.014 : 0, audioContext.currentTime, 0.08);
 }
 
 function formatTime(seconds) {
@@ -686,6 +699,34 @@ function showToast(message) {
   toast.classList.add('visible');
   clearTimeout(toastTimeout);
   toastTimeout = setTimeout(() => toast.classList.remove('visible'), 1800);
+}
+
+function applyDamage(amount) {
+  if (amount <= 0 || activeGarageCar.condition <= 1) return;
+  const previousCondition = Math.floor(activeGarageCar.condition);
+  activeGarageCar.condition = Math.max(1, activeGarageCar.condition - amount);
+  const nextCondition = Math.floor(activeGarageCar.condition);
+  raceConditionElement.textContent = `CAR ${nextCondition}%`;
+  if (nextCondition < previousCondition) {
+    updateVehicleStats();
+    saveGarage();
+  }
+}
+
+function finishRace(lapTime) {
+  const position = 1 + rivals.filter((rival) => rival.distance > raceDistance).length;
+  const prize = [0, 15000, 10500, 7500][position] ?? 3500;
+  garageState.credits += prize;
+  creditsElement.textContent = garageState.credits.toLocaleString('en-US');
+  saveGarage();
+  racePositionElement.textContent = `P${position} / ${rivals.length + 1}`;
+  finishTitle.textContent = `P${position}`;
+  finishDetail.textContent = `${vehicle.className} · ${rivals.length + 1} CARS · ${formatTime(lapTime)} · +€${prize.toLocaleString('en-US')}`;
+  finishScreen.classList.remove('hidden');
+  paused = true;
+  raceFinished = true;
+  keys.clear();
+  if (gainNode && audioContext) gainNode.gain.setTargetAtTime(0, audioContext.currentTime, 0.1);
 }
 
 function nearestCorner(t) {
@@ -874,37 +915,60 @@ function update(dt) {
     const previousProgress = progress;
     point = projectToTrack(playerPosition);
     progress = ((point.index / samples) % 1 + 1) % 1;
+    const updatedSideOffset = (playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z;
+    const roadEdge = Math.abs(updatedSideOffset);
+    const hitBarrier = roadEdge > 11.4 && forwardSpeed > 8;
+    if (hitBarrier && !crashContact) {
+      speed *= 0.62;
+      lateralVelocity *= 0.35;
+      longitudinalAcceleration = (speed - speedBeforeUpdate) / Math.max(dt, 0.001);
+      showToast('BARRIER IMPACT · CAR DAMAGED');
+    }
+    crashContact = hitBarrier;
+    if (roadEdge > 9.25) {
+      const damagePerSecond = hitBarrier
+        ? Math.max(0, Math.abs(speed) - 8) * 0.13
+        : Math.max(0, Math.abs(speed) - 14) * 0.035;
+      applyDamage(damagePerSecond * dt);
+    }
     raceDistance += Math.max(0, speed) * dt;
+    updateRivals(dt);
     if (speed > 0 && previousProgress > 0.9 && progress < 0.1) {
-      const reward = rivals.length ? 4000 : 500;
-      garageState.credits += reward;
-      creditsElement.textContent = garageState.credits.toLocaleString('en-US');
-      saveGarage();
-      if (currentLap > 1 && elapsed < bestLap) {
+      const improvedBest = !Number.isFinite(bestLap) || elapsed < bestLap;
+      if (improvedBest) {
         bestLap = elapsed;
         localStorage.setItem('nordschleife-best-lap', String(bestLap));
         bestElement.textContent = formatTime(bestLap);
-        showToast(`NEW PERSONAL BEST · +€${reward.toLocaleString('en-US')}`);
+      }
+      if (rivals.length) {
+        finishRace(elapsed);
+        if (improvedBest) showToast('NEW PERSONAL BEST');
       } else {
-        showToast(`LAP ${currentLap} COMPLETE · +€${reward.toLocaleString('en-US')}`);
+        const reward = 500;
+        garageState.credits += reward;
+        creditsElement.textContent = garageState.credits.toLocaleString('en-US');
+        saveGarage();
+        showToast(improvedBest ? `NEW PERSONAL BEST · +€${reward.toLocaleString('en-US')}` : `LAP ${currentLap} COMPLETE · +€${reward.toLocaleString('en-US')}`);
       }
       currentLap += 1;
       elapsed = 0;
     }
-    if (audioContext && oscillator && gainNode) {
+    if (audioContext && oscillator && gainNode && !raceFinished) {
       const rpm = 850 + Math.min(6400, Math.abs(speed) / vehicle.maxSpeed * 6400 + Math.abs(throttle) * 450);
       oscillator.frequency.setTargetAtTime(34 + rpm / 42, audioContext.currentTime, 0.08);
       gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + rpm * 0.0000014 : 0, audioContext.currentTime, 0.08);
     }
-    updateRivals(dt);
   }
   placeCar(point, dt);
   updateCamera(dt);
   const kmh = Math.round(Math.abs(speed) * 3.6);
   speedElement.textContent = String(kmh).padStart(3, '0');
   speedFill.style.width = `${Math.min(100, Math.abs(speed) / vehicle.maxSpeed * 100)}%`;
-  const gear = Math.min(6, Math.floor(Math.abs(speed) / (vehicle.maxSpeed / 6)) + 1);
-  gearElement.textContent = speed < -0.5 ? 'REV' : speed < 1 ? 'N' : ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][gear - 1];
+  const speedFraction = Math.abs(speed) / vehicle.maxSpeed;
+  const shiftPoints = [0.11, 0.23, 0.37, 0.53, 0.71];
+  if (speed > 0.5 && currentGear < 6 && speedFraction > shiftPoints[currentGear - 1]) currentGear += 1;
+  else if (currentGear > 1 && speedFraction < shiftPoints[currentGear - 2] * 0.72) currentGear -= 1;
+  gearElement.textContent = speed < -0.5 ? 'REV' : speed < 1 ? 'N' : ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][currentGear - 1];
   lapElement.textContent = formatTime(elapsed);
   cornerElement.textContent = nearestCorner(progress);
   if (rivals.length) {
@@ -1006,6 +1070,11 @@ document.querySelector('#start-button').addEventListener('click', () => {
   elapsed = 0;
   speed = 0;
   engineBoost = 0;
+  currentGear = 1;
+  crashContact = false;
+  raceFinished = false;
+  paused = false;
+  finishScreen.classList.add('hidden');
   playerPosition.copy(startPoint.point);
   heading = Math.atan2(startPoint.tangent.x, startPoint.tangent.z);
   lateralVelocity = 0;
@@ -1021,6 +1090,19 @@ document.querySelector('#start-button').addEventListener('click', () => {
   showToast(rivals.length ? `GREEN FLAG · ${rivals.length + 1} CAR GRID` : 'LAP 1 · GREEN FLAG');
 });
 
+document.querySelector('#finish-button').addEventListener('click', () => {
+  finishScreen.classList.add('hidden');
+  startScreen.classList.remove('hidden');
+  lapStarted = false;
+  paused = false;
+  raceFinished = false;
+  speed = 0;
+  engineBoost = 0;
+  racePositionElement.textContent = 'FREE DRIVE';
+  keys.clear();
+  clock.getDelta();
+});
+
 refreshGarage();
 setGarageView('race');
 
@@ -1034,7 +1116,7 @@ window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
   keys.add(key);
-  if (key === 'escape' && lapStarted) {
+  if (key === 'escape' && lapStarted && !raceFinished) {
     paused = !paused;
     pauseScreen.classList.toggle('hidden', !paused);
     if (!paused) clock.getDelta();
