@@ -3,6 +3,8 @@ import './style.css';
 import { dealershipPrices, junkyardListings, modelProfiles, vehicles } from './car-catalog.js';
 import { tracks } from './track-layout.js';
 import { selectRivalEntries, updateStartGate } from './race-logic.js';
+import { dragEvents } from './drag-events.js';
+import { createDragRaceState, stepDragRace } from './drag-logic.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -15,6 +17,14 @@ const racePositionElement = document.querySelector('#race-position');
 const raceConditionElement = document.querySelector('#race-condition');
 const carSelect = document.querySelector('#car-select');
 const opponentSelect = document.querySelector('#opponent-select');
+const raceModeSelect = document.querySelector('#race-mode-select');
+const circuitControls = document.querySelector('#circuit-controls');
+const dragControls = document.querySelector('#drag-controls');
+const dragEventSelect = document.querySelector('#drag-event-select');
+const dragEventDetail = document.querySelector('#drag-event-detail');
+const dragTree = document.querySelector('#drag-tree');
+const dragTreeLabel = document.querySelector('#drag-tree-label');
+const dragDistanceReadout = document.querySelector('#drag-distance-readout');
 const engineSelect = document.querySelector('#engine-select');
 const inductionSelect = document.querySelector('#induction-select');
 const trackSelect = document.querySelector('#track-select');
@@ -37,6 +47,7 @@ const marketClassFilter = document.querySelector('#market-class-filter');
 const marketResultCount = document.querySelector('#market-result-count');
 const marketEmpty = document.querySelector('#market-empty');
 const lapElement = document.querySelector('#lap-time');
+const timeLabel = document.querySelector('#time-label');
 const bestElement = document.querySelector('#best-time');
 const gearElement = document.querySelector('#gear');
 const cornerElement = document.querySelector('#corner-name');
@@ -327,6 +338,94 @@ for (const x of [-9, -3, 3, 9]) {
 scene.add(garageEnvironment);
 garageEnvironment.visible = true;
 
+const DRAG_GRID_START_Z = 0;
+const DRAG_LANES = [-7.5, -2.5, 2.5, 7.5];
+const dragEnvironment = new THREE.Group();
+const longestDragDistance = Math.max(...dragEvents.map(({ distance }) => distance));
+const dragRoadLength = longestDragDistance + 120;
+const dragRoadCenter = longestDragDistance / 2 - 10;
+const dragGrass = new THREE.Mesh(
+  new THREE.PlaneGeometry(520, dragRoadLength + 100),
+  new THREE.MeshStandardMaterial({ color: 0x29432c, roughness: 1 })
+);
+dragGrass.rotation.x = -Math.PI / 2;
+dragGrass.position.set(0, -0.8, dragRoadCenter);
+dragGrass.receiveShadow = true;
+dragEnvironment.add(dragGrass);
+const dragAsphalt = new THREE.Mesh(
+  new THREE.PlaneGeometry(26, dragRoadLength),
+  new THREE.MeshStandardMaterial({ color: 0x343936, roughness: 0.94 })
+);
+dragAsphalt.rotation.x = -Math.PI / 2;
+dragAsphalt.position.set(0, -0.04, dragRoadCenter);
+dragAsphalt.receiveShadow = true;
+dragEnvironment.add(dragAsphalt);
+const dragBarrierMaterial = new THREE.MeshStandardMaterial({ color: 0x777e78, metalness: 0.45, roughness: 0.55 });
+for (const x of [-13.4, 13.4]) {
+  const barrier = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, dragRoadLength), dragBarrierMaterial);
+  barrier.position.set(x, 0.55, dragRoadCenter);
+  barrier.castShadow = true;
+  dragEnvironment.add(barrier);
+}
+const laneLineMaterial = new THREE.MeshStandardMaterial({ color: 0xd8ded5, roughness: 0.8 });
+for (const x of [-10.2, -5, 0, 5, 10.2]) {
+  const line = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.025, dragRoadLength), laneLineMaterial);
+  line.position.set(x, 0.005, dragRoadCenter);
+  dragEnvironment.add(line);
+}
+const startLine = new THREE.Group();
+for (let index = 0; index < 32; index++) {
+  const tile = new THREE.Mesh(
+    new THREE.BoxGeometry(0.8, 0.035, 0.6),
+    new THREE.MeshStandardMaterial({ color: index % 2 ? 0xf0f0e9 : 0x171a18, roughness: 0.8 })
+  );
+  tile.position.set(-12.4 + index * 0.8, 0.015, DRAG_GRID_START_Z);
+  startLine.add(tile);
+}
+dragEnvironment.add(startLine);
+const dragFinishMarker = new THREE.Group();
+for (let index = 0; index < 32; index++) {
+  const tile = new THREE.Mesh(
+    new THREE.BoxGeometry(0.8, 0.035, 0.6),
+    new THREE.MeshStandardMaterial({ color: index % 2 ? 0x171a18 : 0xf0f0e9, roughness: 0.8 })
+  );
+  tile.position.set(-12.4 + index * 0.8, 0.015, 0);
+  dragFinishMarker.add(tile);
+}
+const finishFrameMaterial = new THREE.MeshStandardMaterial({ color: 0xd5ff39, metalness: 0.38, roughness: 0.34 });
+for (const x of [-12.2, 12.2]) {
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 6.2, 0.28), finishFrameMaterial);
+  post.position.set(x, 3.1, 0);
+  dragFinishMarker.add(post);
+}
+const finishBeam = new THREE.Mesh(new THREE.BoxGeometry(24.6, 0.32, 0.34), finishFrameMaterial);
+finishBeam.position.y = 6.15;
+dragFinishMarker.add(finishBeam);
+dragEnvironment.add(dragFinishMarker);
+const treePoleMaterial = new THREE.MeshStandardMaterial({ color: 0x343934, metalness: 0.35, roughness: 0.7 });
+const treeHead = new THREE.Group();
+const treePole = new THREE.Mesh(new THREE.BoxGeometry(0.16, 5.2, 0.16), treePoleMaterial);
+treePole.position.set(11.6, 2.6, -8);
+treeHead.add(treePole);
+const treeHousing = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.42, 0.5), treePoleMaterial);
+treeHousing.position.set(11.6, 5.25, -8);
+treeHead.add(treeHousing);
+for (let index = 0; index < 4; index++) {
+  const bulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.13, 10, 8),
+    new THREE.MeshStandardMaterial({
+      color: [0xff493d, 0xffbd39, 0xffbd39, 0xd5ff39][index],
+      emissive: [0x6a0904, 0x614308, 0x614308, 0x41590a][index],
+      emissiveIntensity: 0.9
+    })
+  );
+  bulb.position.set(11.2 + index * 0.28, 5.25, -7.72);
+  treeHead.add(bulb);
+}
+dragEnvironment.add(treeHead);
+scene.add(dragEnvironment);
+dragEnvironment.visible = false;
+
 const car = new THREE.Group();
 scene.add(car);
 const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd8dbd4, metalness: 0.68, roughness: 0.26, side: THREE.DoubleSide });
@@ -612,6 +711,22 @@ function setGrid() {
   );
 }
 
+function setDragGrid() {
+  rivals.forEach(disposeRival);
+  const classEntries = Object.entries(vehicles).filter(([, rivalVehicle]) => rivalVehicle.className === vehicle.className);
+  const rivalEntries = selectRivalEntries(classEntries, activeGarageCar.id, DRAG_LANES.length - 1);
+  rivals = rivalEntries.map(([rivalId, rivalVehicle], index) =>
+    createRival(index, rivalEntries.length, rivalId, rivalVehicle)
+  );
+  rivals.forEach((rival, index) => {
+    rival.distance = 0;
+    rival.speed = 0;
+    rival.dragLane = DRAG_LANES[index];
+    rival.group.position.set(rival.dragLane, 0.02, DRAG_GRID_START_Z);
+    rival.group.rotation.set(0, 0, 0);
+  });
+}
+
 function updateRivals(dt) {
   for (const rival of rivals) {
     rival.speed = Math.min(rival.targetSpeed, rival.speed + rival.acceleration * 0.65 * dt);
@@ -627,6 +742,15 @@ function updateRivals(dt) {
       Math.atan2(pose.tangent.x, pose.tangent.z),
       pose.bankAngle
     );
+    for (const wheel of rival.wheels) wheel.tire.rotation.x -= rival.speed * dt / 0.42;
+  }
+}
+
+function updateDragRivals(dt) {
+  for (const rival of rivals) {
+    rival.speed = Math.min(rival.targetSpeed, rival.speed + rival.acceleration * 0.72 * dt);
+    rival.distance += rival.speed * dt;
+    rival.group.position.set(rival.dragLane, 0.02, DRAG_GRID_START_Z + rival.distance);
     for (const wheel of rival.wheels) wheel.tire.rotation.x -= rival.speed * dt / 0.42;
   }
 }
@@ -890,6 +1014,50 @@ function rebuildPlayerModel() {
   wheelMeshes = buildCarModel(car, bodyMat, vehicle.model);
 }
 
+function formatDistance(distance) {
+  return distance >= 1000 ? `${(distance / 1000).toFixed(2)} km` : `${Math.round(distance)} m`;
+}
+
+function updateRaceSetup() {
+  activeRaceMode = raceModeSelect.value;
+  activeDragEvent = dragEvents.find(({ id }) => id === dragEventSelect.value) ?? dragEvents[0];
+  const isDrag = activeRaceMode === 'drag';
+  circuitControls.classList.toggle('hidden', isDrag);
+  dragControls.classList.toggle('hidden', !isDrag);
+  dragEventDetail.classList.toggle('hidden', !isDrag);
+  const eligible = activeDragEvent.classes.includes(vehicle.className);
+  dragEventDetail.textContent = `${activeDragEvent.classes.join(' / ')} · ${formatDistance(activeDragEvent.distance)} · ${activeDragEvent.description}${
+    eligible ? '' : ` · SELECT A ${vehicle.className} CAR TO ENTER`
+  }`;
+  dragFinishMarker.position.z = DRAG_GRID_START_Z + activeDragEvent.distance;
+
+  const startButton = document.querySelector('#start-button');
+  startButton.disabled = isDrag && !eligible;
+  startButton.querySelector('span').textContent = isDrag ? 'START DRAG EVENT' : 'START YOUR LAP';
+  document.querySelector('#garage-overline').innerHTML = isDrag
+    ? '<span></span> MEASURED-DISTANCE STRIP RACING'
+    : '<span></span> THE LEGENDARY GREEN HELL';
+  document.querySelector('#start-title').innerHTML = isDrag
+    ? 'STANDING<br /><em>START.</em>'
+    : 'ONE LAP.<br /><em>NO MERCY.</em>';
+  document.querySelector('#start-description').textContent = isDrag
+    ? 'Stage on the strip, wait for the tree, and race your class over a measured distance.'
+    : 'Build your garage. Tune your engine. Then take your own machine to the Green Hell.';
+  timeLabel.textContent = isDrag ? 'RACE TIME' : 'LAP TIME';
+  if (isDrag) {
+    trackLengthElement.textContent = formatDistance(activeDragEvent.distance).toUpperCase();
+    trackTurnsElement.textContent = 'DRAG RUN';
+    document.querySelector('#track-stamp-name').textContent = 'DRAG STRIP';
+    document.querySelector('#track-stamp-length').textContent = `${formatDistance(activeDragEvent.distance).toUpperCase()} · STANDING START`;
+  } else {
+    const track = tracks[trackSelect.value] ?? selectedTrack;
+    trackLengthElement.textContent = `${(track.length / 1000).toFixed(1)} KM`;
+    trackTurnsElement.textContent = trackSelect.value === 'nordschleife' ? '73 TURNS' : 'CUSTOM LAYOUT';
+    document.querySelector('#track-stamp-name').innerHTML = `${track.name.toUpperCase()}<br />${(track.length / 1000).toFixed(1)} KM`;
+    document.querySelector('#track-stamp-length').textContent = trackSelect.value === 'nordschleife' ? 'EST. 1927' : 'CUSTOM CIRCUIT';
+  }
+}
+
 function refreshGarage() {
   activeGarageCar = garageState.cars.find((carState) => carState.id === garageState.activeCar) ?? garageState.cars[0];
   if (!activeGarageCar) return;
@@ -929,8 +1097,6 @@ function refreshGarage() {
   repairButton.classList.toggle('hidden', activeGarageCar.condition >= 100);
   repairButton.textContent = `RESTORE TO 100% · €${repairCost(activeGarageCar).toLocaleString('en-US')}`;
   repairButton.disabled = repairCost(activeGarageCar) > garageState.credits;
-  document.querySelector('#start-button').disabled = false;
-  document.querySelector('#start-button').querySelector('span').textContent = 'START YOUR LAP';
   carLabel.textContent = vehicle.name;
   classLabel.textContent = vehicle.className;
   for (const spec of tuneSpecs) {
@@ -939,6 +1105,7 @@ function refreshGarage() {
   previewTune();
   rebuildPlayerModel();
   saveGarage();
+  updateRaceSetup();
 }
 
 function renderMarket(view) {
@@ -991,6 +1158,12 @@ for (const className of classFilterOptions) {
   option.textContent = className;
   marketClassFilter.append(option);
 }
+for (const event of dragEvents) {
+  const option = document.createElement('option');
+  option.value = event.id;
+  option.textContent = `${event.name} · ${formatDistance(event.distance)}`;
+  dragEventSelect.append(option);
+}
 let garageView = 'race';
 
 function setGarageView(view) {
@@ -1033,6 +1206,9 @@ let bestLap = savedBestLap === null ? Number.NaN : Number(savedBestLap);
 let currentLap = 1;
 let toastTimeout;
 let rivals = [];
+let activeRaceMode = 'circuit';
+let activeDragEvent = dragEvents[0];
+let dragRaceState = null;
 bestElement.textContent = Number.isFinite(bestLap) ? formatTime(bestLap) : '—:—.---';
 
 const keys = new Set();
@@ -1096,12 +1272,84 @@ function finishRace(lapTime) {
   saveGarage();
   racePositionElement.textContent = `P${position} / ${rivals.length + 1}`;
   finishTitle.textContent = `P${position}`;
-  finishDetail.textContent = `${vehicle.className} · ${rivals.length + 1} CARS · ${formatTime(lapTime)} · +€${prize.toLocaleString('en-US')}`;
+  const eventSummary = activeRaceMode === 'drag'
+    ? `${activeDragEvent.name} · ${formatDistance(activeDragEvent.distance)}`
+    : `${vehicle.className} · ${rivals.length + 1} CARS`;
+  finishDetail.textContent = `${eventSummary} · ${formatTime(lapTime)} · +€${prize.toLocaleString('en-US')}`;
   finishScreen.classList.remove('hidden');
   paused = true;
   raceFinished = true;
   keys.clear();
   updateEngineAudio();
+}
+
+function updateDragRace(dt) {
+  const throttle = keys.has('w') || keys.has('arrowup') ? 1 : 0;
+  const braking = keys.has('s') || keys.has('arrowdown') || keys.has(' ');
+  const induction = inductions[activeGarageCar.induction];
+  engineBoost = induction.lag
+    ? THREE.MathUtils.damp(engineBoost, throttle > 0 ? 1 : 0, 1 / induction.lag, dt)
+    : throttle;
+  const powerDelivery = induction.lag ? 0.62 + engineBoost * 0.38 : 1;
+  const previousSpeed = speed;
+  dragRaceState = stepDragRace(dragRaceState, {
+    dt,
+    throttle,
+    braking,
+    acceleration: vehicle.acceleration * powerDelivery,
+    brakePower: vehicle.braking * 1.55,
+    maxSpeed: vehicle.maxSpeed
+  });
+  speed = dragRaceState.speed;
+  elapsed = dragRaceState.elapsed;
+  raceDistance = dragRaceState.distance;
+  longitudinalAcceleration = dt > 0 ? (speed - previousSpeed) / dt : 0;
+  playerPosition.set(DRAG_LANES[3], 0, DRAG_GRID_START_Z + raceDistance);
+  car.position.set(
+    DRAG_LANES[3],
+    0.12 + (activeGarageCar.tune.rideHeight - 100) * 0.0015,
+    DRAG_GRID_START_Z + raceDistance
+  );
+  car.rotation.set(THREE.MathUtils.clamp(-longitudinalAcceleration * 0.003, -0.06, 0.06), 0, 0);
+  if (car.userData.wing) car.userData.wing.rotation.x = -THREE.MathUtils.degToRad(activeGarageCar.tune.wingAngle);
+  for (const wheel of wheelMeshes) {
+    wheel.pivot.rotation.y = 0;
+    wheel.tire.scale.y = activeGarageCar.tune.tireWidth / 275;
+    wheel.tire.rotation.x -= speed * dt / 0.42;
+  }
+  if (dragRaceState.started) updateDragRivals(dt);
+
+  const lights = dragTree.querySelectorAll('.drag-tree-lights i');
+  lights.forEach((light) => light.classList.remove('lit'));
+  if (!dragRaceState.started) {
+    if (dragRaceState.countdown > 2) {
+      lights[0].classList.add('lit');
+      dragTreeLabel.textContent = 'STAGING';
+    } else if (dragRaceState.countdown > 1) {
+      lights[1].classList.add('lit');
+      dragTreeLabel.textContent = 'AMBER';
+    } else {
+      lights[2].classList.add('lit');
+      dragTreeLabel.textContent = 'AMBER';
+    }
+  } else {
+    lights[3].classList.add('lit');
+    dragTreeLabel.textContent = 'GREEN';
+  }
+  dragDistanceReadout.textContent = `${formatDistance(raceDistance).toUpperCase()} / ${formatDistance(activeDragEvent.distance).toUpperCase()}`;
+
+  if (dragRaceState.started) {
+    const engineHeat = Math.max(0, vehicle.power - 300) * 0.07 + activeGarageCar.tune.boost * 0.8;
+    const targetTemperature = 75 + engineHeat * (1 - activeGarageCar.tune.cooling / 130) - speed * 0.08;
+    engineTemperature = THREE.MathUtils.damp(engineTemperature, targetTemperature, 0.45 + activeGarageCar.tune.cooling / 100 * 0.9, dt);
+    if (engineTemperature > 120) applyDamage((engineTemperature - 120) * 0.00035 * dt);
+    if (audioContext && oscillator && gainNode && !raceFinished) {
+      const rpm = 850 + Math.min(6400, speed / vehicle.maxSpeed * 6400 + throttle * 450);
+      oscillator.frequency.setTargetAtTime(34 + rpm / 42, audioContext.currentTime, 0.08);
+      gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + rpm * 0.0000014 : 0, audioContext.currentTime, 0.08);
+    }
+  }
+  if (dragRaceState.finished && !raceFinished) finishRace(elapsed);
 }
 
 function nearestCorner(t) {
@@ -1244,6 +1492,18 @@ function updateCamera(dt, point) {
     camera.lookAt(target.x, target.y + 0.85, target.z);
     return;
   }
+  if (activeRaceMode === 'drag') {
+    const targetDistance = cameraMode === 0 ? 13 : cameraMode === 1 ? 21 : 8;
+    const height = cameraMode === 0 ? 4.8 : cameraMode === 1 ? 8.2 : 2.8;
+    const desired = new THREE.Vector3(
+      car.position.x,
+      car.position.y + height,
+      car.position.z - targetDistance
+    );
+    camera.position.lerp(desired, 1 - Math.exp(-dt * 3));
+    camera.lookAt(car.position.x, car.position.y + 0.9, car.position.z + (cameraMode === 2 ? 14 : 25));
+    return;
+  }
   const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
   const forward = new THREE.Vector3(
     Math.sin(heading) * Math.cos(grade),
@@ -1269,8 +1529,11 @@ function updateCamera(dt, point) {
 function setGarageMode(enabled) {
   garageMode = enabled;
   document.body.classList.toggle('garage-mode', enabled);
+  document.body.classList.toggle('drag-race', !enabled && activeRaceMode === 'drag');
   garageEnvironment.visible = enabled;
-  trackWorldObjects.forEach((object) => { object.visible = !enabled; });
+  dragEnvironment.visible = !enabled && activeRaceMode === 'drag';
+  dragTree.classList.toggle('hidden', enabled || activeRaceMode !== 'drag');
+  trackWorldObjects.forEach((object) => { object.visible = !enabled && activeRaceMode === 'circuit'; });
   rivals.forEach(({ group }) => { group.visible = !enabled; });
   if (enabled) {
     car.position.set(0, 0.02 + (activeGarageCar.tune.rideHeight - 100) * 0.0015, 0);
@@ -1280,8 +1543,9 @@ function setGarageMode(enabled) {
 }
 
 function update(dt) {
-  let point = projectToTrack(playerPosition);
-  if (lapStarted && !paused) {
+  let point = activeRaceMode === 'drag' ? startPoint : projectToTrack(playerPosition);
+  if (lapStarted && !paused && activeRaceMode === 'drag') updateDragRace(dt);
+  if (lapStarted && !paused && activeRaceMode === 'circuit') {
     elapsed += dt;
     const previousGateDistance = (
       (playerPosition.x - startPoint.point.x) * startPoint.tangent.x +
@@ -1443,7 +1707,7 @@ function update(dt) {
       gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + rpm * 0.0000014 : 0, audioContext.currentTime, 0.08);
     }
   }
-  if (!garageMode) placeCar(point, dt);
+  if (!garageMode && activeRaceMode === 'circuit') placeCar(point, dt);
   updateCamera(dt, point);
   const kmh = Math.round(Math.abs(speed) * 3.6);
   speedElement.textContent = String(kmh).padStart(3, '0');
@@ -1454,12 +1718,12 @@ function update(dt) {
   else if (currentGear > 1 && speedFraction < shiftPoints[currentGear - 2] * 0.72) currentGear -= 1;
   gearElement.textContent = speed < -0.5 ? 'REV' : speed < 1 ? 'N' : ['1ST', '2ND', '3RD', '4TH', '5TH', '6TH'][currentGear - 1];
   lapElement.textContent = formatTime(elapsed);
-  cornerElement.textContent = nearestCorner(progress);
+  cornerElement.textContent = activeRaceMode === 'drag' ? 'DRAG STRIP' : nearestCorner(progress);
   if (rivals.length) {
     const position = 1 + rivals.filter((rival) => rival.distance > raceDistance).length;
     racePositionElement.textContent = `P${position} / ${rivals.length + 1}`;
   }
-  drawMap();
+  if (activeRaceMode === 'circuit') drawMap();
   renderer.render(scene, camera);
 }
 
@@ -1496,6 +1760,8 @@ carSelect.addEventListener('change', () => {
   garageState.activeCar = carSelect.value;
   refreshGarage();
 });
+raceModeSelect.addEventListener('change', updateRaceSetup);
+dragEventSelect.addEventListener('change', updateRaceSetup);
 engineSelect.addEventListener('change', previewEngineSetup);
 inductionSelect.addEventListener('change', previewEngineSetup);
 tuningPanel.addEventListener('input', previewTune);
@@ -1558,7 +1824,9 @@ marketList.addEventListener('click', (event) => {
 marketSearch.addEventListener('input', () => renderMarket(garageView));
 marketClassFilter.addEventListener('change', () => renderMarket(garageView));
 
-document.querySelector('#start-button').addEventListener('click', () => {
+document.querySelector('#start-button').addEventListener('click', (event) => {
+  if (activeRaceMode === 'drag' && !activeDragEvent.classes.includes(vehicle.className)) return;
+  event.currentTarget.blur();
   keys.clear();
   updateVehicleStats();
   raceDistance = 0;
@@ -1574,32 +1842,51 @@ document.querySelector('#start-button').addEventListener('click', () => {
   crashContact = false;
   raceFinished = false;
   paused = false;
+  dragRaceState = activeRaceMode === 'drag' ? createDragRaceState(activeDragEvent.distance, 3) : null;
   finishScreen.classList.add('hidden');
-  playerPosition.copy(startPoint.point);
-  heading = Math.atan2(startPoint.tangent.x, startPoint.tangent.z);
+  if (activeRaceMode === 'drag') {
+    playerPosition.set(DRAG_LANES[3], 0, DRAG_GRID_START_Z);
+    heading = 0;
+  } else {
+    playerPosition.copy(startPoint.point);
+    heading = Math.atan2(startPoint.tangent.x, startPoint.tangent.z);
+  }
   lateralVelocity = 0;
   yawRate = 0;
   lateralAcceleration = 0;
   longitudinalAcceleration = 0;
-  setGrid();
+  if (activeRaceMode === 'drag') setDragGrid();
+  else setGrid();
   const startingPosition = 1 + rivals.filter((rival) => rival.distance > raceDistance).length;
   racePositionElement.textContent = rivals.length ? `P${startingPosition} / ${rivals.length + 1}` : 'FREE DRIVE';
-  const startForward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
-  camera.position.set(
-    playerPosition.x - startForward.x * 11,
-    startPoint.y + 5.2,
-    playerPosition.z - startForward.z * 11
-  );
-  camera.lookAt(
-    playerPosition.x + startForward.x * 14,
-    startPoint.y + 0.9,
-    playerPosition.z + startForward.z * 14
-  );
+  if (activeRaceMode === 'drag') {
+    car.position.set(DRAG_LANES[3], 0.12, DRAG_GRID_START_Z);
+    camera.position.set(DRAG_LANES[3], 5, DRAG_GRID_START_Z - 13);
+    camera.lookAt(DRAG_LANES[3], 1, DRAG_GRID_START_Z + 25);
+    dragTreeLabel.textContent = 'STAGING';
+    dragDistanceReadout.textContent = `0 M / ${formatDistance(activeDragEvent.distance).toUpperCase()}`;
+    dragTree.querySelectorAll('.drag-tree-lights i').forEach((light) => light.classList.remove('lit'));
+    dragTree.querySelector('.tree-red').classList.add('lit');
+  } else {
+    const startForward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+    camera.position.set(
+      playerPosition.x - startForward.x * 11,
+      startPoint.y + 5.2,
+      playerPosition.z - startForward.z * 11
+    );
+    camera.lookAt(
+      playerPosition.x + startForward.x * 14,
+      startPoint.y + 0.9,
+      playerPosition.z + startForward.z * 14
+    );
+  }
   setGarageMode(false);
   startScreen.classList.add('hidden');
   lapStarted = true;
   startEngineAudio();
-  showToast(rivals.length ? `GREEN FLAG · ${rivals.length + 1} CAR GRID` : 'LAP 1 · GREEN FLAG');
+  showToast(activeRaceMode === 'drag'
+    ? 'DRAG TREE · HOLD W FOR GREEN'
+    : rivals.length ? `GREEN FLAG · ${rivals.length + 1} CAR GRID` : 'LAP 1 · GREEN FLAG');
 });
 
 document.querySelector('#finish-button').addEventListener('click', () => {
@@ -1610,6 +1897,7 @@ document.querySelector('#finish-button').addEventListener('click', () => {
   raceFinished = false;
   speed = 0;
   engineBoost = 0;
+  dragRaceState = null;
   racePositionElement.textContent = 'FREE DRIVE';
   keys.clear();
   clock.getDelta();

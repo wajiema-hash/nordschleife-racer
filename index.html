@@ -25,7 +25,7 @@
             <div class="speed-rule"><i id="speed-fill"></i></div>
             <div class="speed-foot"><span id="car-label">PORSCHE 911 GT3</span><span id="gear">N</span></div>
           </div>
-          <div class="lap-card"><span class="eyebrow">LAP TIME</span><strong id="lap-time">00:00.000</strong><span class="lap-sub">BEST <b id="best-time">—:—.---</b></span></div>
+          <div class="lap-card"><span class="eyebrow" id="time-label">LAP TIME</span><strong id="lap-time">00:00.000</strong><span class="lap-sub">BEST <b id="best-time">—:—.---</b></span></div>
         </div>
         <div class="hud-right">
           <div class="sector-card"><span class="eyebrow">CLASS <i id="class-label">GT3</i></span><strong id="race-position">FREE DRIVE</strong><span><b id="race-condition">CAR 100%</b> <i>·</i> <b id="track-length">20.8 KM</b> <i>·</i> <b id="track-turns">73 TURNS</b></span></div>
@@ -38,9 +38,9 @@
 
       <div class="start-screen" id="start-screen">
         <div class="start-copy">
-          <div class="overline"><span></span> THE LEGENDARY GREEN HELL</div>
-          <h1>ONE LAP.<br /><em>NO MERCY.</em></h1>
-          <p>Build your garage. Tune your engine. Then take your own machine to the Green Hell.</p>
+          <div class="overline" id="garage-overline"><span></span> THE LEGENDARY GREEN HELL</div>
+          <h1 id="start-title">ONE LAP.<br /><em>NO MERCY.</em></h1>
+          <p id="start-description">Build your garage. Tune your engine. Then take your own machine to the Green Hell.</p>
           <div class="garage-account">GARAGE BALANCE <strong>€<span id="credits">80,000</span></strong></div>
           <nav class="garage-tabs" aria-label="Garage sections">
             <button type="button" class="active" data-garage-view="race">GARAGE</button>
@@ -52,6 +52,26 @@
               <label>YOUR CAR
                 <select id="car-select"></select>
               </label>
+              <label>RACE MODE
+                <select id="race-mode-select">
+                  <option value="circuit" selected>Circuit race</option>
+                  <option value="drag">Drag racing</option>
+                </select>
+              </label>
+            </div>
+            <div class="garage-controls" id="circuit-controls">
+              <label>TRACK
+                <select id="track-select">
+                  <option value="nordschleife">Nürburgring Nordschleife · 20.8 km</option>
+                  <option value="alpine">Alpine Ring · 8.4 km</option>
+                  <option value="coast">Coastal Grand Prix · 12.6 km</option>
+                  <option value="highlands">Highlands Sprint · 5.9 km</option>
+                  <option value="desert">Desert Apex Raceway · 10.2 km</option>
+                  <option value="pacific">Pacific Ridge Circuit · 16.4 km</option>
+                  <option value="forest">Black Forest GP · 6.7 km</option>
+                  <option value="endurance">Grand Endurance Circuit · 24.5 km</option>
+                </select>
+              </label>
               <label>RIVALS
                 <select id="opponent-select">
                   <option value="0">Free drive</option>
@@ -61,16 +81,12 @@
                 </select>
               </label>
             </div>
-            <div class="garage-controls">
-              <label>TRACK
-                <select id="track-select">
-                  <option value="nordschleife">Nürburgring Nordschleife · 20.8 km</option>
-                  <option value="alpine">Alpine Ring · 8.4 km</option>
-                  <option value="coast">Coastal Grand Prix · 12.6 km</option>
-                  <option value="highlands">Highlands Sprint · 5.9 km</option>
-                </select>
+            <div class="garage-controls hidden" id="drag-controls">
+              <label>DRAG EVENT
+                <select id="drag-event-select"></select>
               </label>
             </div>
+            <p class="drag-event-detail hidden" id="drag-event-detail"></p>
             <div class="garage-controls engine-controls">
               <label>ENGINE
                 <select id="engine-select">
@@ -126,6 +142,13 @@
         <div class="track-stamp"><span>50°20'09.0"N<br />6°56'39.0"E</span><b id="track-stamp-name">NÜRBURGRING<br />GERMANY</b><i id="track-stamp-length">EST. 1927 · 20.8 KM</i></div>
       </div>
       <div class="pause-screen hidden" id="pause-screen"><div class="overline"><span></span> SESSION PAUSED</div><h2>TAKE A BREATH.</h2><p>Press <kbd>ESC</kbd> to get back on track.</p></div>
+      <div class="drag-tree hidden" id="drag-tree" aria-live="polite">
+        <strong id="drag-tree-label">STAGING</strong>
+        <div class="drag-tree-lights" aria-hidden="true">
+          <i class="tree-red"></i><i class="tree-amber"></i><i class="tree-amber"></i><i class="tree-green"></i>
+        </div>
+        <span id="drag-distance-readout">0 M</span>
+      </div>
       <div class="finish-screen hidden" id="finish-screen" role="dialog" aria-modal="true" aria-labelledby="finish-title">
         <div class="overline"><span></span> CHEQUERED FLAG</div>
         <h2 id="finish-title">P1</h2>

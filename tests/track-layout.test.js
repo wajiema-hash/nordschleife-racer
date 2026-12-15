@@ -44,7 +44,7 @@ test('every selectable spline track closes without crossing itself and starts in
 
 test('custom tracks have different lengths and handling profiles', () => {
   const values = Object.values(tracks);
-  assert.ok(values.length >= 4);
+  assert.equal(values.length, 8);
   assert.equal(new Set(values.map(({ length }) => length)).size, values.length);
   assert.equal(new Set(values.map(({ banking }) => banking)).size, values.length);
 });
