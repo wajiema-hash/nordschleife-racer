@@ -35,6 +35,20 @@
 
       <div class="corner-note"><span class="corner-line"></span><span id="corner-name">HATZENBACH</span><small>APPROACHING</small></div>
       <div class="controls-hint"><kbd>W</kbd><span>THROTTLE</span><i></i><kbd>S</kbd><span>BRAKE / REVERSE</span><i></i><kbd>A</kbd><span>RIGHT</span><kbd>D</kbd><span>LEFT</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>C</kbd><span>CAMERA</span><i></i><kbd>ESC</kbd><span>PAUSE</span></div>
+      <div class="touch-controls hidden" id="touch-controls" aria-label="Touch driving controls">
+        <div class="steering-pad" role="group" aria-label="Steering">
+          <button type="button" data-control-key="d" aria-label="Steer left">◀</button>
+          <button type="button" data-control-key="a" aria-label="Steer right">▶</button>
+        </div>
+        <div class="pedal-pad" role="group" aria-label="Pedals">
+          <button type="button" data-control-key="s" aria-label="Brake">BRAKE</button>
+          <button type="button" class="throttle-control" data-control-key="w" aria-label="Throttle">THROTTLE</button>
+        </div>
+        <div class="touch-actions" role="group" aria-label="Race actions">
+          <button type="button" id="touch-camera-button" aria-label="Change camera">CAM</button>
+          <button type="button" id="touch-pause-button" aria-label="Pause race">PAUSE</button>
+        </div>
+      </div>
 
       <div class="start-screen" id="start-screen">
         <div class="start-copy">
@@ -141,7 +155,7 @@
         </div>
         <div class="track-stamp"><span>50°20'09.0"N<br />6°56'39.0"E</span><b id="track-stamp-name">NÜRBURGRING<br />GERMANY</b><i id="track-stamp-length">EST. 1927 · 20.8 KM</i></div>
       </div>
-      <div class="pause-screen hidden" id="pause-screen"><div class="overline"><span></span> SESSION PAUSED</div><h2>TAKE A BREATH.</h2><p>Press <kbd>ESC</kbd> to get back on track.</p></div>
+      <div class="pause-screen hidden" id="pause-screen"><div class="overline"><span></span> SESSION PAUSED</div><h2>TAKE A BREATH.</h2><p>Press <kbd>ESC</kbd> or resume below.</p><button type="button" class="start-button" id="pause-resume-button"><span>RESUME RACE</span><b>→</b></button></div>
       <div class="drag-tree hidden" id="drag-tree" aria-live="polite">
         <strong id="drag-tree-label">STAGING</strong>
         <div class="drag-tree-lights" aria-hidden="true">

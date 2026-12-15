@@ -161,3 +161,20 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .drag-race .map-card{display:none}
 .drag-race .corner-note{display:none}
 @media(max-width:760px){.drag-tree{top:73px;left:auto;right:14px;transform:none}.drag-race .hud-left{gap:7px}}
+.touch-controls{display:none;position:fixed;z-index:3;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));align-items:flex-end;justify-content:space-between;pointer-events:none}
+.touch-controls button{pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;border:1px solid rgba(213,255,57,.58);background:rgba(12,16,12,.76);color:#fff;font:700 9px 'DM Mono',monospace;letter-spacing:.08em;backdrop-filter:blur(8px)}
+.touch-controls button.pressed,.touch-controls button:active{background:var(--acid);color:#171c0d;transform:scale(.96)}
+.steering-pad,.pedal-pad,.touch-actions{display:flex;align-items:flex-end;gap:8px}
+.steering-pad button{width:62px;height:62px;border-radius:50%;font-size:20px}
+.pedal-pad button{width:72px;height:82px;border-radius:15px}
+.pedal-pad .throttle-control{height:96px;background:rgba(213,255,57,.22);color:var(--acid)}
+.touch-actions{position:absolute;right:0;bottom:106px}
+.touch-actions button{height:34px;padding:0 10px}
+@media(max-width:760px){
+  .touch-controls:not(.hidden){display:flex}
+  .garage-mode .touch-controls{display:none}
+  .controls-hint{display:none}
+  .corner-note{bottom:165px}
+  .drag-race .steering-pad{display:none}
+  .drag-race .touch-controls{justify-content:flex-end}
+}

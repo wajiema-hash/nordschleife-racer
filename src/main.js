@@ -5,6 +5,7 @@ import { tracks } from './track-layout.js';
 import { selectRivalEntries, updateStartGate } from './race-logic.js';
 import { dragEvents } from './drag-events.js';
 import { createDragRaceState, stepDragRace } from './drag-logic.js';
+import { parseDragRecords, recordDragTime } from './race-records.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -25,6 +26,9 @@ const dragEventDetail = document.querySelector('#drag-event-detail');
 const dragTree = document.querySelector('#drag-tree');
 const dragTreeLabel = document.querySelector('#drag-tree-label');
 const dragDistanceReadout = document.querySelector('#drag-distance-readout');
+const touchControls = document.querySelector('#touch-controls');
+const touchCameraButton = document.querySelector('#touch-camera-button');
+const touchPauseButton = document.querySelector('#touch-pause-button');
 const engineSelect = document.querySelector('#engine-select');
 const inductionSelect = document.querySelector('#induction-select');
 const trackSelect = document.querySelector('#track-select');
@@ -1026,6 +1030,7 @@ function updateRaceSetup() {
   dragControls.classList.toggle('hidden', !isDrag);
   dragEventDetail.classList.toggle('hidden', !isDrag);
   const eligible = activeDragEvent.classes.includes(vehicle.className);
+  bestElement.textContent = isDrag ? formatStoredTime(dragBestTimes[activeDragEvent.id]) : formatStoredTime(bestLap);
   dragEventDetail.textContent = `${activeDragEvent.classes.join(' / ')} · ${formatDistance(activeDragEvent.distance)} · ${activeDragEvent.description}${
     eligible ? '' : ` · SELECT A ${vehicle.className} CAR TO ENTER`
   }`;
@@ -1203,15 +1208,24 @@ let garageOrbit = { yaw: 0.62, pitch: 0.12, distance: 9.5 };
 let elapsed = 0;
 const savedBestLap = localStorage.getItem('nordschleife-best-lap');
 let bestLap = savedBestLap === null ? Number.NaN : Number(savedBestLap);
+const dragBestStorageKey = 'nordschleife-drag-bests';
+let dragBestTimes;
+try {
+  dragBestTimes = parseDragRecords(localStorage.getItem(dragBestStorageKey), dragEvents.map(({ id }) => id));
+} catch (error) {
+  console.warn('Saved drag-race records could not be read; ignoring invalid records.', error);
+  dragBestTimes = {};
+}
 let currentLap = 1;
 let toastTimeout;
 let rivals = [];
 let activeRaceMode = 'circuit';
 let activeDragEvent = dragEvents[0];
 let dragRaceState = null;
-bestElement.textContent = Number.isFinite(bestLap) ? formatTime(bestLap) : '—:—.---';
+bestElement.textContent = formatStoredTime(bestLap);
 
 const keys = new Set();
+const activeTouchKeys = new Map();
 const clock = new THREE.Clock();
 let audioContext;
 let oscillator;
@@ -1239,10 +1253,38 @@ function updateEngineAudio() {
   gainNode.gain.setTargetAtTime(active ? 0.014 : 0, audioContext.currentTime, 0.08);
 }
 
+function clearDrivingKeys() {
+  keys.clear();
+  for (const { button } of activeTouchKeys.values()) button.classList.remove('pressed');
+  activeTouchKeys.clear();
+}
+
+function togglePause() {
+  if (!lapStarted || raceFinished) return;
+  paused = !paused;
+  if (paused) clearDrivingKeys();
+  else {
+    clock.getDelta();
+    document.activeElement?.blur?.();
+  }
+  pauseScreen.classList.toggle('hidden', !paused);
+  updateEngineAudio();
+}
+
+function cycleCamera() {
+  if (!lapStarted || paused || raceFinished) return;
+  cameraMode = (cameraMode + 1) % 3;
+  showToast(['CHASE CAM', 'HIGH CAM', 'CLOSE CAM'][cameraMode]);
+}
+
 function formatTime(seconds) {
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
   return `${String(minutes).padStart(2, '0')}:${remainder.toFixed(3).padStart(6, '0')}`;
+}
+
+function formatStoredTime(seconds) {
+  return Number.isFinite(seconds) ? formatTime(seconds) : '—:—.---';
 }
 
 function showToast(message) {
@@ -1275,11 +1317,26 @@ function finishRace(lapTime) {
   const eventSummary = activeRaceMode === 'drag'
     ? `${activeDragEvent.name} · ${formatDistance(activeDragEvent.distance)}`
     : `${vehicle.className} · ${rivals.length + 1} CARS`;
-  finishDetail.textContent = `${eventSummary} · ${formatTime(lapTime)} · +€${prize.toLocaleString('en-US')}`;
+  let recordSummary = '';
+  if (activeRaceMode === 'drag') {
+    const record = recordDragTime(dragBestTimes, activeDragEvent.id, lapTime);
+    dragBestTimes = record.records;
+    bestElement.textContent = formatStoredTime(record.best);
+    if (record.improved) {
+      recordSummary = ' · PERSONAL BEST';
+      try {
+        localStorage.setItem(dragBestStorageKey, JSON.stringify(dragBestTimes));
+      } catch (error) {
+        console.error('Unable to save drag-race records.', error);
+        showToast('DRAG RECORD SAVE FAILED');
+      }
+    }
+  }
+  finishDetail.textContent = `${eventSummary} · ${formatTime(lapTime)}${recordSummary} · +€${prize.toLocaleString('en-US')}`;
   finishScreen.classList.remove('hidden');
   paused = true;
   raceFinished = true;
-  keys.clear();
+  clearDrivingKeys();
   updateEngineAudio();
 }
 
@@ -1533,6 +1590,7 @@ function setGarageMode(enabled) {
   garageEnvironment.visible = enabled;
   dragEnvironment.visible = !enabled && activeRaceMode === 'drag';
   dragTree.classList.toggle('hidden', enabled || activeRaceMode !== 'drag');
+  touchControls.classList.toggle('hidden', enabled);
   trackWorldObjects.forEach((object) => { object.visible = !enabled && activeRaceMode === 'circuit'; });
   rivals.forEach(({ group }) => { group.visible = !enabled; });
   if (enabled) {
@@ -1827,7 +1885,7 @@ marketClassFilter.addEventListener('change', () => renderMarket(garageView));
 document.querySelector('#start-button').addEventListener('click', (event) => {
   if (activeRaceMode === 'drag' && !activeDragEvent.classes.includes(vehicle.className)) return;
   event.currentTarget.blur();
-  keys.clear();
+  clearDrivingKeys();
   updateVehicleStats();
   raceDistance = 0;
   raceRouteDistance = 0;
@@ -1899,7 +1957,7 @@ document.querySelector('#finish-button').addEventListener('click', () => {
   engineBoost = 0;
   dragRaceState = null;
   racePositionElement.textContent = 'FREE DRIVE';
-  keys.clear();
+  clearDrivingKeys();
   clock.getDelta();
   setGarageMode(true);
   updateEngineAudio();
@@ -1919,6 +1977,31 @@ document.querySelector('#sound-toggle').addEventListener('click', (event) => {
   event.currentTarget.innerHTML = `♫ <span>SOUND ${soundEnabled ? 'ON' : 'OFF'}</span>`;
   updateEngineAudio();
 });
+touchCameraButton.addEventListener('click', cycleCamera);
+touchPauseButton.addEventListener('click', togglePause);
+document.querySelector('#pause-resume-button').addEventListener('click', togglePause);
+
+touchControls.addEventListener('pointerdown', (event) => {
+  const control = event.target.closest('button');
+  if (!control) return;
+  event.preventDefault();
+  const button = control.closest('[data-control-key]');
+  if (!button || garageMode || paused || raceFinished || !lapStarted) return;
+  const key = button.dataset.controlKey;
+  activeTouchKeys.set(event.pointerId, { key, button });
+  keys.add(key);
+  button.classList.add('pressed');
+});
+
+function releaseTouchKey(event) {
+  const active = activeTouchKeys.get(event.pointerId);
+  if (!active) return;
+  keys.delete(active.key);
+  active.button.classList.remove('pressed');
+  activeTouchKeys.delete(event.pointerId);
+}
+window.addEventListener('pointerup', releaseTouchKey);
+window.addEventListener('pointercancel', releaseTouchKey);
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
@@ -1927,19 +2010,14 @@ window.addEventListener('keydown', (event) => {
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
   if (lapStarted && !paused && !raceFinished) keys.add(key);
   if (key === 'escape' && lapStarted && !raceFinished) {
-    paused = !paused;
-    if (paused) keys.clear();
-    pauseScreen.classList.toggle('hidden', !paused);
-    if (!paused) clock.getDelta();
-    updateEngineAudio();
+    togglePause();
   }
   if (key === 'c' && lapStarted && !paused && !raceFinished) {
-    cameraMode = (cameraMode + 1) % 3;
-    showToast(['CHASE CAM', 'HIGH CAM', 'CLOSE CAM'][cameraMode]);
+    cycleCamera();
   }
 });
 window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('blur', clearDrivingKeys);
 let garagePointerId = null;
 let lastGaragePointerX = 0;
 window.addEventListener('pointerdown', (event) => {
