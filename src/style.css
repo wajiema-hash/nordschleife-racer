@@ -74,3 +74,30 @@ h1 em{font-style:normal;color:var(--acid)}
 .garage-controls select:focus-visible{outline:1px solid var(--acid);outline-offset:2px}
 .sector-card .eyebrow i{font-style:normal;color:var(--acid);margin-left:5px}
 @media(max-width:760px){.garage-controls{max-width:calc(100vw - 42px);gap:8px}.garage-controls label{font-size:7px}.garage-controls select{font-size:9px;padding-left:7px}.start-copy p{max-width:88vw}.controls-hint i:last-of-type,.controls-hint kbd:nth-of-type(8),.controls-hint kbd:nth-of-type(8)+span{display:none}}
+.start-screen{overflow:auto;align-items:flex-start}
+.start-copy{width:min(540px,48vw);margin-top:7vh;padding-bottom:24px}
+.start-copy h1{font-size:clamp(58px,7vw,100px);margin:20px 0 16px}
+.start-copy p{margin-bottom:13px;max-width:520px}
+.garage-account{display:flex;justify-content:space-between;align-items:center;max-width:440px;padding:10px 12px;border:1px solid rgba(213,255,57,.28);background:rgba(12,16,12,.75);color:rgba(255,255,255,.55);font:8px 'DM Mono',monospace;letter-spacing:.14em}
+.garage-account strong{color:var(--acid);font:15px 'DM Mono',monospace}
+.garage-tabs{display:flex;max-width:440px;margin:10px 0}
+.garage-tabs button{flex:1;padding:10px 6px;border:1px solid rgba(255,255,255,.18);background:rgba(12,16,12,.68);color:rgba(255,255,255,.58);font:8px 'DM Mono',monospace;letter-spacing:.1em;cursor:pointer}
+.garage-tabs button.active{border-color:var(--acid);color:var(--acid);background:rgba(213,255,57,.08)}
+.garage-controls{max-width:440px;margin-bottom:10px}
+.garage-controls label{font-size:8px}
+.garage-controls select{height:36px;font-size:9px}
+.tune-readout{display:flex;justify-content:space-between;max-width:440px;padding:9px 1px;color:rgba(255,255,255,.57);font:8px 'DM Mono',monospace;letter-spacing:.08em}
+.tune-readout span:first-child{color:var(--acid)}
+.start-button{height:47px;min-width:100%;max-width:440px}
+.start-meta{max-width:440px;gap:8px;font-size:7px}
+.market-panel{width:100%;max-width:500px;max-height:42vh;overflow:auto;padding-right:6px}
+.market-panel>p{color:rgba(255,255,255,.62);font:10px/1.6 'DM Mono',monospace}
+.market-list{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.market-card{padding:10px;border:1px solid rgba(255,255,255,.16);background:rgba(12,16,12,.82)}
+.market-card h3{margin:0 0 5px;color:#fff;font:700 12px 'Barlow Condensed',sans-serif;letter-spacing:.06em}
+.market-card p{margin:0 0 7px;color:rgba(255,255,255,.5);font:8px/1.55 'DM Mono',monospace}
+.market-card strong{display:block;margin-bottom:8px;color:var(--acid);font:10px 'DM Mono',monospace}
+.market-card button,.repair-button,.install-button{width:100%;height:30px;border:1px solid rgba(213,255,57,.55);background:rgba(213,255,57,.1);color:var(--acid);font:8px 'DM Mono',monospace;letter-spacing:.1em;cursor:pointer}
+.market-card button:disabled,.repair-button:disabled,.install-button:disabled{opacity:.42;cursor:not-allowed}
+.repair-button{margin-bottom:8px}
+@media(max-width:760px){.start-screen{align-items:flex-start}.start-copy{width:84vw;margin:74px 0 0 8vw;padding-bottom:75px}.start-copy h1{font-size:62px}.market-panel{max-height:32vh}.market-list{grid-template-columns:1fr 1fr}.start-meta{font-size:6px;gap:5px}}

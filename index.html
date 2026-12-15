@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#111511" />
-    <meta name="description" content="A free-roaming 3D arcade racer on the legendary Nürburgring Nordschleife." />
+    <meta name="description" content="Build, tune, and race your own cars on a 3D Nürburgring Nordschleife." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <title>NORDSCHLEIFE — Green Hell Racing</title>
   </head>
@@ -34,33 +34,64 @@
       </section>
 
       <div class="corner-note"><span class="corner-line"></span><span id="corner-name">HATZENBACH</span><small>APPROACHING</small></div>
-      <div class="controls-hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>DRIVE</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>C</kbd><span>CAMERA</span><i></i><kbd>ESC</kbd><span>PAUSE</span></div>
+      <div class="controls-hint"><kbd>W</kbd><span>THROTTLE</span><i></i><kbd>S</kbd><span>BRAKE / REVERSE</span><i></i><kbd>A</kbd><span>RIGHT</span><kbd>D</kbd><span>LEFT</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>C</kbd><span>CAMERA</span><i></i><kbd>ESC</kbd><span>PAUSE</span></div>
 
       <div class="start-screen" id="start-screen">
         <div class="start-copy">
           <div class="overline"><span></span> THE LEGENDARY GREEN HELL</div>
           <h1>ONE LAP.<br /><em>NO MERCY.</em></h1>
-          <p>20.8 kilometers. 73 corners. One road through the Eifel forest.<br />Choose your machine, set the grid, and take on the Nordschleife.</p>
-          <div class="garage-controls">
-            <label>CAR &amp; CLASS
-              <select id="car-select">
-                <option value="911-gt3">Porsche 911 GT3 · GT3</option>
-                <option value="m4-gt3">BMW M4 GT3 · GT3</option>
-                <option value="amg-gt3">Mercedes-AMG GT3 · GT3</option>
-                <option value="718-gt4">Porsche 718 Cayman GT4 · GT4</option>
-                <option value="gr86-cup">Toyota GR86 Cup · CUP</option>
-              </select>
-            </label>
-            <label>RIVALS
-              <select id="opponent-select">
-                <option value="0">Free drive</option>
-                <option value="3">3 cars</option>
-                <option value="6" selected>6 cars</option>
-              </select>
-            </label>
-          </div>
-          <button class="start-button" id="start-button"><span>START YOUR LAP</span><b>→</b></button>
-          <div class="start-meta"><span>SIM SESSION</span><i></i><span>CLASS-BASED HANDLING</span><i></i><span>3 CAMERA VIEWS</span></div>
+          <p>Build your garage. Tune your engine. Then take your own machine to the Green Hell.</p>
+          <div class="garage-account">GARAGE BALANCE <strong>€<span id="credits">80,000</span></strong></div>
+          <nav class="garage-tabs" aria-label="Garage sections">
+            <button type="button" class="active" data-garage-view="race">GARAGE</button>
+            <button type="button" data-garage-view="dealership">DEALERSHIP</button>
+            <button type="button" data-garage-view="junkyard">JUNKYARD</button>
+          </nav>
+          <section class="race-setup" id="race-setup">
+            <div class="garage-controls">
+              <label>YOUR CAR
+                <select id="car-select"></select>
+              </label>
+              <label>RIVALS
+                <select id="opponent-select">
+                  <option value="0">Free drive</option>
+                  <option value="3">3 cars</option>
+                  <option value="6" selected>6 cars</option>
+                </select>
+              </label>
+            </div>
+            <div class="garage-controls engine-controls">
+              <label>ENGINE
+                <select id="engine-select">
+                  <option value="i4-2.0">2.0L Inline-4</option>
+                  <option value="i4-2.5">2.5L Inline-4</option>
+                  <option value="i6-3.0">3.0L Inline-6</option>
+                  <option value="i6-4.0">4.0L Inline-6</option>
+                  <option value="v8-5.0">5.0L V8</option>
+                  <option value="v8-6.2">6.2L V8</option>
+                  <option value="v12-6.0">6.0L V12</option>
+                  <option value="vr6-3.2">3.2L VR6</option>
+                  <option value="vr8-4.0">4.0L VR8</option>
+                </select>
+              </label>
+              <label>INDUCTION
+                <select id="induction-select">
+                  <option value="na">Naturally aspirated</option>
+                  <option value="turbo">Turbocharged</option>
+                  <option value="supercharger">Supercharged</option>
+                </select>
+              </label>
+            </div>
+            <div class="tune-readout"><span id="engine-output">ENGINE OUTPUT</span><span id="condition-label">CONDITION 100%</span></div>
+            <button type="button" class="install-button" id="install-engine-button">INSTALL ENGINE</button>
+            <button type="button" class="repair-button hidden" id="repair-button">REPAIR CAR</button>
+            <button class="start-button" id="start-button"><span>START YOUR LAP</span><b>→</b></button>
+            <div class="start-meta"><span>STEER A / D</span><i></i><span>BUILD &amp; TUNE CARS</span><i></i><span>LOCAL GARAGE SAVE</span></div>
+          </section>
+          <section class="market-panel hidden" id="market-panel" aria-live="polite">
+            <p id="market-description">Select a car for your garage.</p>
+            <div class="market-list" id="market-list"></div>
+          </section>
         </div>
         <div class="track-stamp"><span>50°20'09.0"N<br />6°56'39.0"E</span><b>NÜRBURG<br />GERMANY</b><i>EST. 1927</i></div>
       </div>

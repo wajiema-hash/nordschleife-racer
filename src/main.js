@@ -11,6 +11,17 @@ const classLabel = document.querySelector('#class-label');
 const racePositionElement = document.querySelector('#race-position');
 const carSelect = document.querySelector('#car-select');
 const opponentSelect = document.querySelector('#opponent-select');
+const engineSelect = document.querySelector('#engine-select');
+const inductionSelect = document.querySelector('#induction-select');
+const creditsElement = document.querySelector('#credits');
+const engineOutputElement = document.querySelector('#engine-output');
+const conditionElement = document.querySelector('#condition-label');
+const installEngineButton = document.querySelector('#install-engine-button');
+const repairButton = document.querySelector('#repair-button');
+const raceSetup = document.querySelector('#race-setup');
+const marketPanel = document.querySelector('#market-panel');
+const marketList = document.querySelector('#market-list');
+const marketDescription = document.querySelector('#market-description');
 const lapElement = document.querySelector('#lap-time');
 const bestElement = document.querySelector('#best-time');
 const gearElement = document.querySelector('#gear');
@@ -236,7 +247,16 @@ const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f0e9, emissive: 0x4
 const rubberMat = new THREE.MeshStandardMaterial({ color: 0x101212, roughness: 0.94 });
 const rimMat = new THREE.MeshStandardMaterial({ color: 0xa9aea9, metalness: 0.82, roughness: 0.24 });
 const grilleMat = new THREE.MeshStandardMaterial({ color: 0x090c0c, roughness: 0.72 });
-const carShellGeometry = (() => {
+const shellProfiles = {
+  coupe: { length: 1, width: 1, cabin: 1, roof: 1 },
+  muscle: { length: 1.08, width: 1.08, cabin: 0.92, roof: 0.88 },
+  hatch: { length: 0.9, width: 0.94, cabin: 1.12, roof: 1.11 },
+  supercar: { length: 1.04, width: 1.1, cabin: 0.78, roof: 0.86 },
+  sedan: { length: 1.06, width: 1.04, cabin: 1.06, roof: 1.03 }
+};
+
+function createCarShell(profileName) {
+  const profile = shellProfiles[profileName] ?? shellProfiles.coupe;
   const stations = [
     { z: -2.2, width: 0.78, low: 0.56, high: 0.91 },
     { z: -1.85, width: 1.0, low: 0.53, high: 1.02 },
@@ -245,7 +265,12 @@ const carShellGeometry = (() => {
     { z: 0.85, width: 0.96, low: 0.54, high: 0.92 },
     { z: 1.65, width: 0.86, low: 0.57, high: 0.8 },
     { z: 2.18, width: 0.7, low: 0.61, high: 0.72 }
-  ];
+  ].map((station) => ({
+    z: station.z * profile.length,
+    width: station.width * profile.width,
+    low: station.low,
+    high: station.low + (station.high - station.low) * profile.roof
+  }));
   const outline = [[-0.82, 0], [0.82, 0], [1, 0.12], [0.98, 0.72], [0.78, 1], [-0.78, 1], [-0.98, 0.72], [-1, 0.12]];
   const vertices = [];
   const indices = [];
@@ -280,7 +305,7 @@ const carShellGeometry = (() => {
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
   return geometry;
-})();
+}
 
 function carPart(geometry, material, position, parent = car) {
   const mesh = new THREE.Mesh(geometry, material);
@@ -302,8 +327,9 @@ function carQuad(parent, vertices, material) {
   return mesh;
 }
 
-function buildCarModel(parent, paint) {
+function buildCarModel(parent, paint, profileName = 'coupe') {
   const wheels = [];
+  const profile = shellProfiles[profileName] ?? shellProfiles.coupe;
   const part = (geometry, material, position, target = parent) => {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(...position);
@@ -312,9 +338,9 @@ function buildCarModel(parent, paint) {
     target.add(mesh);
     return mesh;
   };
-  part(carShellGeometry, paint, [0, 0, 0]);
+  part(createCarShell(profileName), paint, [0, 0, 0]);
   const canopy = part(new THREE.SphereGeometry(1, 20, 12), glassMat, [0, 1.14, -0.08]);
-  canopy.scale.set(0.8, 0.48, 1.03);
+  canopy.scale.set(0.8 * profile.cabin, 0.48 * profile.roof, 1.03 * profile.cabin);
   carQuad(parent, [[-0.73, 1.03, 0.73], [0.73, 1.03, 0.73], [0.58, 1.43, 0.32], [-0.58, 1.43, 0.32]], glassMat);
   carQuad(parent, [[0.73, 1.02, -0.75], [-0.73, 1.02, -0.75], [-0.59, 1.43, -0.49], [0.59, 1.43, -0.49]], glassMat);
   for (const sign of [-1, 1]) {
@@ -358,13 +384,15 @@ function buildCarModel(parent, paint) {
   return wheels;
 }
 
-const wheelMeshes = buildCarModel(car, bodyMat);
+let wheelMeshes = buildCarModel(car, bodyMat);
 
 function createRival(index, count) {
   const group = new THREE.Group();
   const color = [0x1767a6, 0xd13826, 0xe6e1d3, 0x4c6c47, 0x8e3f77, 0xc28b27][index % 6];
   const rivalBody = new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.35, side: THREE.DoubleSide });
-  const wheels = buildCarModel(group, rivalBody);
+  const rivalVehicleIds = Object.keys(vehicles);
+  const rivalVehicle = vehicles[rivalVehicleIds[(index + 1) % rivalVehicleIds.length]];
+  const wheels = buildCarModel(group, rivalBody, rivalVehicle.shape);
   scene.add(group);
   const distance = (index - (count - 1) / 2) * 11;
   const lane = index % 2 === 0 ? -3.1 : 3.1;
@@ -418,13 +446,191 @@ const corners = [
 ];
 
 const vehicles = {
-  '911-gt3': { name: 'PORSCHE 911 GT3', className: 'GT3', color: 0xd8dbd4, maxSpeed: 92, acceleration: 8.6, braking: 13.5, maxLateralG: 1.35, mass: 1430, frontWeight: 0.42, steeringLock: 0.54 },
-  'm4-gt3': { name: 'BMW M4 GT3', className: 'GT3', color: 0x174d8c, maxSpeed: 88, acceleration: 8.2, braking: 13.8, maxLateralG: 1.4, mass: 1400, frontWeight: 0.46, steeringLock: 0.52 },
-  'amg-gt3': { name: 'MERCEDES-AMG GT3', className: 'GT3', color: 0x7d1d24, maxSpeed: 90, acceleration: 8, braking: 14, maxLateralG: 1.32, mass: 1410, frontWeight: 0.45, steeringLock: 0.52 },
-  '718-gt4': { name: 'PORSCHE 718 CAYMAN GT4', className: 'GT4', color: 0xd7b42a, maxSpeed: 76, acceleration: 6.8, braking: 12, maxLateralG: 1.18, mass: 1370, frontWeight: 0.43, steeringLock: 0.56 },
-  'gr86-cup': { name: 'TOYOTA GR86 CUP', className: 'CUP', color: 0xb92823, maxSpeed: 66, acceleration: 5.5, braking: 10.5, maxLateralG: 0.98, mass: 1280, frontWeight: 0.53, steeringLock: 0.58 }
+  '911-gt3': { name: 'PORSCHE 911 GT3', className: 'GT3', color: 0xd8dbd4, shape: 'coupe', maxSpeed: 92, acceleration: 8.6, braking: 13.5, maxLateralG: 1.35, mass: 1430, frontWeight: 0.42, steeringLock: 0.56, power: 510 },
+  'm4-gt3': { name: 'BMW M4 GT3', className: 'GT3', color: 0x174d8c, shape: 'coupe', maxSpeed: 88, acceleration: 8.2, braking: 13.8, maxLateralG: 1.4, mass: 1400, frontWeight: 0.46, steeringLock: 0.55, power: 500 },
+  'amg-gt3': { name: 'MERCEDES-AMG GT3', className: 'GT3', color: 0x7d1d24, shape: 'coupe', maxSpeed: 90, acceleration: 8, braking: 14, maxLateralG: 1.32, mass: 1410, frontWeight: 0.45, steeringLock: 0.55, power: 510 },
+  '718-gt4': { name: 'PORSCHE 718 CAYMAN GT4', className: 'GT4', color: 0xd7b42a, shape: 'coupe', maxSpeed: 76, acceleration: 6.8, braking: 12, maxLateralG: 1.18, mass: 1370, frontWeight: 0.43, steeringLock: 0.59, power: 420 },
+  'gr86-cup': { name: 'TOYOTA GR86 CUP', className: 'CUP', color: 0xb92823, shape: 'coupe', maxSpeed: 66, acceleration: 5.5, braking: 10.5, maxLateralG: 0.98, mass: 1280, frontWeight: 0.53, steeringLock: 0.62, power: 235 },
+  'civic-type-r': { name: 'HONDA CIVIC TYPE R', className: 'TOURING', color: 0x2d844e, shape: 'hatch', maxSpeed: 72, acceleration: 6.2, braking: 11.5, maxLateralG: 1.08, mass: 1320, frontWeight: 0.61, steeringLock: 0.62, power: 315 },
+  'nissan-gt-r': { name: 'NISSAN GT-R NISMO', className: 'GT3', color: 0x48515a, shape: 'supercar', maxSpeed: 96, acceleration: 8.8, braking: 14, maxLateralG: 1.36, mass: 1570, frontWeight: 0.54, steeringLock: 0.52, power: 600 },
+  'mustang-gt4': { name: 'FORD MUSTANG DARK HORSE', className: 'GT4', color: 0x245792, shape: 'muscle', maxSpeed: 82, acceleration: 7.3, braking: 12.4, maxLateralG: 1.1, mass: 1660, frontWeight: 0.54, steeringLock: 0.53, power: 500 },
+  'm3-sedan': { name: 'BMW M3 COMPETITION', className: 'TOURING', color: 0x86263c, shape: 'sedan', maxSpeed: 84, acceleration: 7.6, braking: 12.8, maxLateralG: 1.16, mass: 1580, frontWeight: 0.51, steeringLock: 0.55, power: 510 }
 };
-let vehicle = vehicles[carSelect.value];
+const engines = {
+  'i4-2.0': { name: '2.0L Inline-4', power: 200, mass: 145, cost: 0 },
+  'i4-2.5': { name: '2.5L Inline-4', power: 245, mass: 165, cost: 3500 },
+  'i6-3.0': { name: '3.0L Inline-6', power: 310, mass: 205, cost: 6500 },
+  'i6-4.0': { name: '4.0L Inline-6', power: 390, mass: 235, cost: 11500 },
+  'v8-5.0': { name: '5.0L V8', power: 430, mass: 245, cost: 14000 },
+  'v8-6.2': { name: '6.2L V8', power: 500, mass: 285, cost: 19000 },
+  'v12-6.0': { name: '6.0L V12', power: 560, mass: 315, cost: 28000 },
+  'vr6-3.2': { name: '3.2L VR6', power: 290, mass: 195, cost: 8000 },
+  'vr8-4.0': { name: '4.0L VR8', power: 390, mass: 235, cost: 14500 }
+};
+const inductions = {
+  na: { name: 'Naturally aspirated', multiplier: 1, cost: 0, lag: 0 },
+  turbo: { name: 'Turbocharged', multiplier: 1.42, cost: 9000, lag: 0.3 },
+  supercharger: { name: 'Supercharged', multiplier: 1.28, cost: 7500, lag: 0.04 }
+};
+const dealershipPrices = {
+  'm4-gt3': 165000, 'amg-gt3': 172000, '718-gt4': 92000, 'gr86-cup': 52000,
+  'civic-type-r': 43000, 'nissan-gt-r': 185000, 'mustang-gt4': 88000, 'm3-sedan': 96000
+};
+const junkyardListings = [
+  { id: 'civic-type-r', price: 11500, condition: 45, description: 'Salvage title · tired turbo · worn suspension' },
+  { id: 'm3-sedan', price: 18500, condition: 58, description: 'Track-day shell · knocks under load · rough panels' },
+  { id: 'mustang-gt4', price: 22000, condition: 39, description: 'Flood of oil leaks · tired brakes · project car' },
+  { id: 'nissan-gt-r', price: 39000, condition: 32, description: 'High-mileage AWD · boost leak · needs a rebuild' }
+];
+let vehicle = vehicles['911-gt3'];
+let garageState;
+try {
+  garageState = JSON.parse(localStorage.getItem('nordschleife-garage')) ?? null;
+} catch (error) {
+  console.warn('Saved garage data could not be read; starting a fresh garage.', error);
+}
+if (!garageState || !Array.isArray(garageState.cars) || !garageState.cars.some((carState) => vehicles[carState.id])) {
+  garageState = {
+    credits: 80000,
+    activeCar: '911-gt3',
+    cars: [{ id: '911-gt3', condition: 100, engine: 'i6-3.0', induction: 'na' }]
+  };
+}
+garageState.cars = garageState.cars
+  .filter((carState) => vehicles[carState.id])
+  .map((carState) => ({
+    id: carState.id,
+    condition: THREE.MathUtils.clamp(Number(carState.condition) || 100, 1, 100),
+    engine: engines[carState.engine] ? carState.engine : 'i4-2.0',
+    induction: inductions[carState.induction] ? carState.induction : 'na'
+  }));
+garageState.credits = Math.max(0, Math.floor(Number(garageState.credits) || 0));
+let activeGarageCar = garageState.cars.find((carState) => carState.id === garageState.activeCar) ?? garageState.cars[0];
+garageState.activeCar = activeGarageCar.id;
+
+function saveGarage() {
+  try {
+    localStorage.setItem('nordschleife-garage', JSON.stringify(garageState));
+  } catch (error) {
+    console.error('Unable to save garage progress.', error);
+    showToast('GARAGE SAVE FAILED');
+  }
+}
+
+function installedPower(carState) {
+  const engine = engines[carState.engine];
+  const induction = inductions[carState.induction];
+  const conditionFactor = 0.55 + carState.condition * 0.0045;
+  return Math.round(engine.power * induction.multiplier * conditionFactor);
+}
+
+function installationCost(engineId, inductionId) {
+  return engines[engineId].cost + inductions[inductionId].cost;
+}
+
+function repairCost(carState) {
+  return Math.ceil((100 - carState.condition) * 130);
+}
+
+function updateVehicleStats() {
+  const base = vehicles[activeGarageCar.id];
+  const engine = engines[activeGarageCar.engine];
+  const power = installedPower(activeGarageCar);
+  const mass = base.mass + engine.mass - 205 + (activeGarageCar.induction === 'turbo' ? 45 : activeGarageCar.induction === 'supercharger' ? 32 : 0);
+  const powerRatio = power / base.power;
+  vehicle = {
+    ...base,
+    power,
+    mass,
+    maxSpeed: base.maxSpeed * Math.sqrt(powerRatio),
+    acceleration: base.acceleration * powerRatio * base.mass / mass,
+    braking: base.braking * Math.sqrt(base.mass / mass),
+    maxLateralG: base.maxLateralG * (0.72 + activeGarageCar.condition * 0.0028)
+  };
+}
+
+function rebuildPlayerModel() {
+  for (const child of [...car.children]) {
+    child.traverse((object) => object.geometry?.dispose());
+    car.remove(child);
+  }
+  bodyMat.color.setHex(vehicle.color);
+  wheelMeshes = buildCarModel(car, bodyMat, vehicle.shape);
+}
+
+function refreshGarage() {
+  activeGarageCar = garageState.cars.find((carState) => carState.id === garageState.activeCar) ?? garageState.cars[0];
+  if (!activeGarageCar) return;
+  updateVehicleStats();
+  creditsElement.textContent = garageState.credits.toLocaleString('en-US');
+  carSelect.replaceChildren(...garageState.cars.map((carState) => {
+    const option = document.createElement('option');
+    option.value = carState.id;
+    option.textContent = `${vehicles[carState.id].name} · ${carState.condition}%`;
+    option.selected = carState.id === activeGarageCar.id;
+    return option;
+  }));
+  engineSelect.value = activeGarageCar.engine;
+  inductionSelect.value = activeGarageCar.induction;
+  const requestedEngine = engineSelect.value;
+  const requestedInduction = inductionSelect.value;
+  const installCost = installationCost(requestedEngine, requestedInduction);
+  engineOutputElement.textContent = `${engines[requestedEngine].name.toUpperCase()} · ${inductions[requestedInduction].name.toUpperCase()} · ${installedPower(activeGarageCar)} HP`;
+  installEngineButton.textContent = installCost ? `INSTALL ENGINE / INDUCTION · €${installCost.toLocaleString('en-US')}` : 'KEEP INSTALLED ENGINE';
+  installEngineButton.disabled = requestedEngine === activeGarageCar.engine && requestedInduction === activeGarageCar.induction || installCost > garageState.credits;
+  conditionElement.textContent = `CONDITION ${activeGarageCar.condition}%`;
+  const needsRepair = activeGarageCar.condition < 90;
+  repairButton.classList.toggle('hidden', !needsRepair);
+  repairButton.textContent = `RESTORE TO 100% · €${repairCost(activeGarageCar).toLocaleString('en-US')}`;
+  repairButton.disabled = repairCost(activeGarageCar) > garageState.credits;
+  document.querySelector('#start-button').disabled = needsRepair;
+  document.querySelector('#start-button').querySelector('span').textContent = needsRepair ? 'REPAIR TO RACE' : 'START YOUR LAP';
+  carLabel.textContent = vehicle.name;
+  classLabel.textContent = vehicle.className;
+  rebuildPlayerModel();
+  saveGarage();
+}
+
+function renderMarket(view) {
+  const junkyard = view === 'junkyard';
+  marketDescription.textContent = junkyard
+    ? 'Cheap salvage cars. Buy one, repair it in your garage, then take it racing.'
+    : 'Factory-fresh machines, fully serviced and ready to race.';
+  const listings = junkyard
+    ? junkyardListings.map((listing) => ({ ...listing, price: listing.price, used: true }))
+    : Object.entries({ '911-gt3': 178000, ...dealershipPrices }).map(([id, price]) => ({ id, price, condition: 100, used: false, description: 'Factory fresh · full service history · race ready' }));
+  marketList.replaceChildren(...listings.map((listing) => {
+    const definition = vehicles[listing.id];
+    const owned = garageState.cars.some((carState) => carState.id === listing.id);
+    const affordable = garageState.credits >= listing.price;
+    const card = document.createElement('article');
+    card.className = 'market-card';
+    const title = document.createElement('h3');
+    title.textContent = definition.name;
+    const detail = document.createElement('p');
+    detail.textContent = `${definition.className} · ${listing.description}${listing.used ? ` · ${listing.condition}% condition` : ''}`;
+    const price = document.createElement('strong');
+    price.textContent = `€${listing.price.toLocaleString('en-US')}`;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.buyCar = listing.id;
+    button.dataset.used = String(listing.used);
+    button.textContent = owned ? 'ALREADY OWNED' : affordable ? 'BUY CAR' : 'NOT ENOUGH CREDITS';
+    button.disabled = owned || !affordable;
+    card.append(title, detail, price, button);
+    return card;
+  }));
+}
+
+function setGarageView(view) {
+  const marketView = view === 'dealership' || view === 'junkyard';
+  raceSetup.classList.toggle('hidden', marketView);
+  marketPanel.classList.toggle('hidden', !marketView);
+  document.querySelectorAll('[data-garage-view]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.garageView === view);
+  });
+  if (marketView) renderMarket(view);
+}
 const startPoint = frameAt(0);
 let progress = 0;
 let raceDistance = 0;
@@ -436,6 +642,7 @@ let steer = 0;
 let yawRate = 0;
 let lateralAcceleration = 0;
 let longitudinalAcceleration = 0;
+let engineBoost = 0;
 let lapStarted = false;
 let paused = false;
 let cameraMode = 0;
@@ -578,7 +785,7 @@ function placeCar(point, dt) {
   car.position.set(playerPosition.x, point.y + 0.02, playerPosition.z);
   car.rotation.set(THREE.MathUtils.clamp(longitudinalAcceleration * 0.004, -0.08, 0.08), heading, THREE.MathUtils.clamp(-lateralAcceleration * 0.004, -0.11, 0.11));
   for (const wheel of wheelMeshes) {
-    wheel.pivot.rotation.y = wheel.isFront ? steer * vehicle.steeringLock : 0;
+    wheel.pivot.rotation.y = wheel.isFront ? steer * vehicle.steeringLock * (speed < 0 ? -1 : 1) / (1 + Math.abs(speed) * 0.055) : 0;
     wheel.tire.rotation.x -= speed * dt / 0.42;
   }
   return point;
@@ -607,7 +814,7 @@ function update(dt) {
   if (lapStarted && !paused) {
     elapsed += dt;
     const throttle = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-    const steeringInput = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+    const steeringInput = (keys.has('a') || keys.has('arrowright') ? 1 : 0) - (keys.has('d') || keys.has('arrowleft') ? 1 : 0);
     const braking = keys.has(' ');
     steer = THREE.MathUtils.damp(steer, steeringInput, 5.5, dt);
 
@@ -616,12 +823,17 @@ function update(dt) {
     const surfaceGrip = onRoad ? 1 : 0.34;
     const speedBeforeUpdate = speed;
     const speedMagnitude = Math.abs(speed);
+    const induction = inductions[activeGarageCar.induction];
+    engineBoost = induction.lag
+      ? THREE.MathUtils.damp(engineBoost, throttle > 0 ? 1 : 0, 1 / induction.lag, dt)
+      : throttle > 0 ? 1 : 0;
+    const powerDelivery = induction.lag ? 0.62 + engineBoost * 0.38 : 1;
     const drag = 0.12 + speedMagnitude * speedMagnitude * vehicle.acceleration / (vehicle.maxSpeed * vehicle.maxSpeed) * (onRoad ? 1 : 3.5);
     if (throttle !== 0 && speed !== 0 && Math.sign(throttle) !== Math.sign(speed)) {
       speed = Math.sign(speed) * Math.max(0, speedMagnitude - vehicle.braking * dt);
     } else if (throttle !== 0) {
       const reverseFactor = speed < 0 ? 0.52 : 1;
-      speed += throttle * vehicle.acceleration * reverseFactor * dt;
+      speed += throttle * vehicle.acceleration * reverseFactor * powerDelivery * dt;
     }
     speed -= Math.sign(speed) * drag * dt;
     if (braking && speed !== 0) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - vehicle.braking * 1.55 * dt);
@@ -630,7 +842,7 @@ function update(dt) {
 
     const forwardSpeed = Math.abs(speed);
     const direction = speed < 0 ? -1 : 1;
-    const steeringAngle = steer * vehicle.steeringLock * direction;
+    const steeringAngle = steer * vehicle.steeringLock * direction / (1 + forwardSpeed * 0.055);
     if (forwardSpeed > 2) {
       const frontAxle = 1.18;
       const rearAxle = 1.52;
@@ -645,6 +857,7 @@ function update(dt) {
       const yawAcceleration = (frontAxle * frontForce * Math.cos(steeringAngle) - rearAxle * rearForce) / yawInertia;
       lateralVelocity = THREE.MathUtils.clamp(lateralVelocity + lateralAcceleration * dt, -30, 30);
       yawRate += yawAcceleration * dt;
+      yawRate *= Math.exp(-dt * (0.22 + forwardSpeed * 0.008));
       const yawLimit = vehicle.maxLateralG * 9.81 / forwardSpeed;
       yawRate = THREE.MathUtils.clamp(yawRate, -yawLimit, yawLimit);
     } else {
@@ -663,20 +876,25 @@ function update(dt) {
     progress = ((point.index / samples) % 1 + 1) % 1;
     raceDistance += Math.max(0, speed) * dt;
     if (speed > 0 && previousProgress > 0.9 && progress < 0.1) {
+      const reward = rivals.length ? 4000 : 500;
+      garageState.credits += reward;
+      creditsElement.textContent = garageState.credits.toLocaleString('en-US');
+      saveGarage();
       if (currentLap > 1 && elapsed < bestLap) {
         bestLap = elapsed;
         localStorage.setItem('nordschleife-best-lap', String(bestLap));
         bestElement.textContent = formatTime(bestLap);
-        showToast('NEW PERSONAL BEST');
+        showToast(`NEW PERSONAL BEST · +€${reward.toLocaleString('en-US')}`);
       } else {
-        showToast(`LAP ${currentLap} COMPLETE`);
+        showToast(`LAP ${currentLap} COMPLETE · +€${reward.toLocaleString('en-US')}`);
       }
       currentLap += 1;
       elapsed = 0;
     }
     if (audioContext && oscillator && gainNode) {
-      oscillator.frequency.setTargetAtTime(58 + Math.abs(speed) * 2.35, audioContext.currentTime, 0.08);
-      gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + Math.abs(speed) * 0.00008 : 0, audioContext.currentTime, 0.08);
+      const rpm = 850 + Math.min(6400, Math.abs(speed) / vehicle.maxSpeed * 6400 + Math.abs(throttle) * 450);
+      oscillator.frequency.setTargetAtTime(34 + rpm / 42, audioContext.currentTime, 0.08);
+      gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + rpm * 0.0000014 : 0, audioContext.currentTime, 0.08);
     }
     updateRivals(dt);
   }
@@ -697,16 +915,97 @@ function update(dt) {
   renderer.render(scene, camera);
 }
 
+function previewEngineSetup() {
+  const engineId = engineSelect.value;
+  const inductionId = inductionSelect.value;
+  const output = Math.round(engines[engineId].power * inductions[inductionId].multiplier * (0.55 + activeGarageCar.condition * 0.0045));
+  engineOutputElement.textContent = `${engines[engineId].name.toUpperCase()} · ${inductions[inductionId].name.toUpperCase()} · ${output} HP`;
+  const cost = installationCost(engineId, inductionId);
+  installEngineButton.textContent = cost ? `INSTALL ENGINE / INDUCTION · €${cost.toLocaleString('en-US')}` : 'KEEP INSTALLED ENGINE';
+  installEngineButton.disabled = engineId === activeGarageCar.engine && inductionId === activeGarageCar.induction || cost > garageState.credits;
+}
+
+document.querySelectorAll('[data-garage-view]').forEach((button) => {
+  button.addEventListener('click', () => setGarageView(button.dataset.garageView));
+});
+
+carSelect.addEventListener('change', () => {
+  garageState.activeCar = carSelect.value;
+  refreshGarage();
+});
+engineSelect.addEventListener('change', previewEngineSetup);
+inductionSelect.addEventListener('change', previewEngineSetup);
+
+installEngineButton.addEventListener('click', () => {
+  const cost = installationCost(engineSelect.value, inductionSelect.value);
+  if (cost > garageState.credits) {
+    showToast('NOT ENOUGH CREDITS');
+    return;
+  }
+  if (engineSelect.value === activeGarageCar.engine && inductionSelect.value === activeGarageCar.induction) return;
+  garageState.credits -= cost;
+  activeGarageCar.engine = engineSelect.value;
+  activeGarageCar.induction = inductionSelect.value;
+  refreshGarage();
+  renderMarket(document.querySelector('[data-garage-view].active')?.dataset.garageView);
+  showToast(`${engines[activeGarageCar.engine].name} INSTALLED`);
+});
+
+repairButton.addEventListener('click', () => {
+  const cost = repairCost(activeGarageCar);
+  if (cost > garageState.credits) {
+    showToast('NOT ENOUGH CREDITS');
+    return;
+  }
+  garageState.credits -= cost;
+  activeGarageCar.condition = 100;
+  refreshGarage();
+  showToast('CAR REPAIRED · READY TO RACE');
+});
+
+marketList.addEventListener('click', (event) => {
+  const button = event.target.closest('[data-buy-car]');
+  if (!button || button.disabled) return;
+  const id = button.dataset.buyCar;
+  const used = button.dataset.used === 'true';
+  const listing = used ? junkyardListings.find((item) => item.id === id) : { price: dealershipPrices[id] ?? 178000, condition: 100 };
+  if (!listing || garageState.credits < listing.price || garageState.cars.some((carState) => carState.id === id)) return;
+  const stockEngine = {
+    '911-gt3': 'i6-3.0', 'm4-gt3': 'i6-3.0', 'amg-gt3': 'v8-5.0', '718-gt4': 'i4-2.5',
+    'gr86-cup': 'i4-2.0', 'civic-type-r': 'i4-2.0', 'nissan-gt-r': 'vr6-3.2',
+    'mustang-gt4': 'v8-5.0', 'm3-sedan': 'i6-3.0'
+  };
+  garageState.credits -= listing.price;
+  const newCar = {
+    id,
+    condition: listing.condition,
+    engine: stockEngine[id],
+    induction: id === 'nissan-gt-r' ? 'turbo' : 'na'
+  };
+  garageState.cars.push(newCar);
+  garageState.activeCar = id;
+  refreshGarage();
+  if (used && newCar.condition < 90) {
+    setGarageView('race');
+    showToast('PROJECT CAR ACQUIRED · REPAIR IT TO RACE');
+  } else {
+    renderMarket(document.querySelector('[data-garage-view].active')?.dataset.garageView);
+    showToast('NEW CAR ADDED TO YOUR GARAGE');
+  }
+});
+
 document.querySelector('#start-button').addEventListener('click', () => {
-  vehicle = vehicles[carSelect.value];
-  bodyMat.color.setHex(vehicle.color);
-  carLabel.textContent = vehicle.name;
-  classLabel.textContent = vehicle.className;
+  if (activeGarageCar.condition < 90) {
+    showToast('REPAIR YOUR CAR BEFORE RACING');
+    return;
+  }
+  updateVehicleStats();
   raceDistance = 0;
   progress = 0;
   currentLap = 1;
   elapsed = 0;
   speed = 0;
+  engineBoost = 0;
   playerPosition.copy(startPoint.point);
   heading = Math.atan2(startPoint.tangent.x, startPoint.tangent.z);
   lateralVelocity = 0;
@@ -721,6 +1020,9 @@ document.querySelector('#start-button').addEventListener('click', () => {
   startEngineAudio();
   showToast(rivals.length ? `GREEN FLAG · ${rivals.length + 1} CAR GRID` : 'LAP 1 · GREEN FLAG');
 });
+
+refreshGarage();
+setGarageView('race');
 
 document.querySelector('#sound-toggle').addEventListener('click', (event) => {
   soundEnabled = !soundEnabled;
