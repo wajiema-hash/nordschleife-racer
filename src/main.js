@@ -287,29 +287,35 @@ const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f0e9, emissive: 0x4
 const rubberMat = new THREE.MeshStandardMaterial({ color: 0x101212, roughness: 0.94 });
 const rimMat = new THREE.MeshStandardMaterial({ color: 0xa9aea9, metalness: 0.82, roughness: 0.24 });
 const grilleMat = new THREE.MeshStandardMaterial({ color: 0x090c0c, roughness: 0.72 });
-const shellProfiles = {
-  coupe: { length: 1, width: 1, cabin: 1, roof: 1 },
-  muscle: { length: 1.08, width: 1.08, cabin: 0.92, roof: 0.88 },
-  hatch: { length: 0.9, width: 0.94, cabin: 1.12, roof: 1.11 },
-  supercar: { length: 1.04, width: 1.1, cabin: 0.78, roof: 0.86 },
-  sedan: { length: 1.06, width: 1.04, cabin: 1.06, roof: 1.03 }
+const modelProfiles = {
+  '911': { name: '911 rear-engine coupe', length: 1, roofHeight: 1, cabinWidth: 0.72, cabinLength: 0.82, cabinZ: -0.02, wheelbase: 1.36, track: 1.08, widths: [0.7, 0.92, 1, 0.98, 0.95, 1.08, 0.98, 0.72], nose: 'round', grille: 'wide', tail: 'lightbar', side: '911-intake', wing: 'swan' },
+  'm4': { name: 'M4 GT coupe', length: 1.04, roofHeight: 0.98, cabinWidth: 0.76, cabinLength: 0.88, cabinZ: -0.08, wheelbase: 1.4, track: 1.1, widths: [0.78, 0.96, 1.04, 1.02, 0.98, 1.04, 0.96, 0.76], nose: 'angular', grille: 'kidney', tail: 'led-l', side: 'vent', wing: 'gt' },
+  'amg': { name: 'AMG long-nose GT', length: 1.1, roofHeight: 0.94, cabinWidth: 0.73, cabinLength: 0.78, cabinZ: -0.18, wheelbase: 1.45, track: 1.12, widths: [0.75, 0.93, 1.04, 1.04, 0.98, 1.04, 0.96, 0.75], nose: 'swept', grille: 'panamericana', tail: 'bar', side: 'gill', wing: 'gt' },
+  'cayman': { name: 'Cayman mid-engine coupe', length: 0.95, roofHeight: 0.96, cabinWidth: 0.72, cabinLength: 0.88, cabinZ: 0.12, wheelbase: 1.28, track: 1.04, widths: [0.66, 0.9, 0.99, 0.99, 0.95, 1.02, 0.9, 0.68], nose: 'round', grille: 'triple', tail: 'bar', side: 'mid-intake', wing: 'swan' },
+  'gr86': { name: 'GR86 compact coupe', length: 0.92, roofHeight: 0.9, cabinWidth: 0.7, cabinLength: 0.85, cabinZ: 0.04, wheelbase: 1.25, track: 1.02, widths: [0.64, 0.88, 0.96, 0.96, 0.92, 0.98, 0.85, 0.63], nose: 'swept', grille: 'hex', tail: 'boomerang', side: 'vent', wing: 'cup' },
+  'civic': { name: 'Civic hot hatch', length: 0.94, roofHeight: 1.11, cabinWidth: 0.76, cabinLength: 1.1, cabinZ: 0.22, wheelbase: 1.28, track: 1.04, widths: [0.82, 0.96, 0.98, 0.98, 0.96, 1, 0.98, 0.86], nose: 'angular', grille: 'hex', tail: 'civic-c', side: 'skirt', wing: 'hatch' },
+  'gtr': { name: 'GT-R wide-body supercar', length: 1.05, roofHeight: 0.84, cabinWidth: 0.78, cabinLength: 0.78, cabinZ: 0.02, wheelbase: 1.42, track: 1.16, widths: [0.82, 1.04, 1.12, 1.12, 1.09, 1.12, 1.02, 0.82], nose: 'gtr', grille: 'wide', tail: 'quad-round', side: 'gtr-intake', wing: 'gt' },
+  'mustang': { name: 'Mustang long-hood fastback', length: 1.12, roofHeight: 0.9, cabinWidth: 0.76, cabinLength: 0.82, cabinZ: -0.17, wheelbase: 1.48, track: 1.14, widths: [0.78, 0.96, 1.06, 1.05, 0.99, 1.05, 1, 0.8], nose: 'mustang', grille: 'mustang', tail: 'tri-bar', side: 'mustang-scoop', wing: 'gt' },
+  'm3': { name: 'M3 four-door sport sedan', length: 1.1, roofHeight: 1.06, cabinWidth: 0.78, cabinLength: 1.1, cabinZ: 0.04, wheelbase: 1.45, track: 1.1, widths: [0.78, 0.98, 1.04, 1.03, 1, 1.05, 0.97, 0.77], nose: 'angular', grille: 'kidney-tall', tail: 'led-l', side: 'four-door', wing: 'lip' }
 };
 
-function createCarShell(profileName) {
-  const profile = shellProfiles[profileName] ?? shellProfiles.coupe;
+function createCarShell(modelId) {
+  const profile = modelProfiles[modelId] ?? modelProfiles['911'];
+  const [nose, frontArch, frontDoor, center, rearDoor, rearArch, tail, rearClip] = profile.widths;
   const stations = [
-    { z: -2.2, width: 0.78, low: 0.56, high: 0.91 },
-    { z: -1.85, width: 1.0, low: 0.53, high: 1.02 },
-    { z: -1.1, width: 1.04, low: 0.52, high: 1.06 },
-    { z: 0, width: 1.02, low: 0.52, high: 1.03 },
-    { z: 0.85, width: 0.96, low: 0.54, high: 0.92 },
-    { z: 1.65, width: 0.86, low: 0.57, high: 0.8 },
-    { z: 2.18, width: 0.7, low: 0.61, high: 0.72 }
+    { z: -2.2, width: nose, low: 0.56, high: 0.86 },
+    { z: -1.85, width: frontArch, low: 0.53, high: 0.98 },
+    { z: -1.1, width: frontDoor, low: 0.52, high: 1.04 },
+    { z: 0, width: center, low: 0.52, high: 1.02 },
+    { z: 0.85, width: rearDoor, low: 0.54, high: 0.9 },
+    { z: 1.55, width: rearArch, low: 0.55, high: 0.82 },
+    { z: 1.98, width: tail, low: 0.57, high: 0.77 },
+    { z: 2.2, width: rearClip, low: 0.6, high: 0.72 }
   ].map((station) => ({
     z: station.z * profile.length,
-    width: station.width * profile.width,
+    width: station.width,
     low: station.low,
-    high: station.low + (station.high - station.low) * profile.roof
+    high: station.low + (station.high - station.low) * profile.roofHeight
   }));
   const outline = [[-0.82, 0], [0.82, 0], [1, 0.12], [0.98, 0.72], [0.78, 1], [-0.78, 1], [-0.98, 0.72], [-1, 0.12]];
   const vertices = [];
@@ -367,9 +373,9 @@ function carQuad(parent, vertices, material) {
   return mesh;
 }
 
-function buildCarModel(parent, paint, profileName = 'coupe') {
+function buildCarModel(parent, paint, modelId = '911') {
   const wheels = [];
-  const profile = shellProfiles[profileName] ?? shellProfiles.coupe;
+  const profile = modelProfiles[modelId] ?? modelProfiles['911'];
   const part = (geometry, material, position, target = parent) => {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(...position);
@@ -378,39 +384,151 @@ function buildCarModel(parent, paint, profileName = 'coupe') {
     target.add(mesh);
     return mesh;
   };
-  part(createCarShell(profileName), paint, [0, 0, 0]);
-  const canopy = part(new THREE.SphereGeometry(1, 20, 12), glassMat, [0, 1.14, -0.08]);
-  canopy.scale.set(0.8 * profile.cabin, 0.48 * profile.roof, 1.03 * profile.cabin);
-  carQuad(parent, [[-0.73, 1.03, 0.73], [0.73, 1.03, 0.73], [0.58, 1.43, 0.32], [-0.58, 1.43, 0.32]], glassMat);
-  carQuad(parent, [[0.73, 1.02, -0.75], [-0.73, 1.02, -0.75], [-0.59, 1.43, -0.49], [0.59, 1.43, -0.49]], glassMat);
+  part(createCarShell(modelId), paint, [0, 0, 0]);
+  const frontGlassZ = profile.cabinZ + profile.cabinLength * 0.47;
+  const rearGlassZ = profile.cabinZ - profile.cabinLength * 0.48;
+  const frontRoofZ = profile.cabinZ + profile.cabinLength * 0.24;
+  const rearRoofZ = profile.cabinZ - profile.cabinLength * 0.24;
+  const roofY = 1.11 + 0.32 * profile.roofHeight;
+  const beltY = 1.02;
+  const roofHalfWidth = profile.cabinWidth * 0.82;
+  const beltHalfWidth = profile.cabinWidth;
+  const canopy = part(new THREE.SphereGeometry(1, 20, 12), glassMat, [0, roofY - 0.2, profile.cabinZ]);
+  canopy.scale.set(roofHalfWidth, 0.23 * profile.roofHeight, profile.cabinLength * 0.39);
+  carQuad(parent, [
+    [-beltHalfWidth, beltY, frontGlassZ], [beltHalfWidth, beltY, frontGlassZ],
+    [roofHalfWidth, roofY, frontRoofZ], [-roofHalfWidth, roofY, frontRoofZ]
+  ], glassMat);
+  carQuad(parent, [
+    [beltHalfWidth, beltY, rearGlassZ], [-beltHalfWidth, beltY, rearGlassZ],
+    [-roofHalfWidth, roofY, rearRoofZ], [roofHalfWidth, roofY, rearRoofZ]
+  ], glassMat);
   for (const sign of [-1, 1]) {
     carQuad(parent, [
-      [sign * 0.83, 1.02, 0.72], [sign * 0.83, 1.02, -0.75],
-      [sign * 0.72, 1.39, -0.49], [sign * 0.72, 1.39, 0.3]
+      [sign * beltHalfWidth, beltY, frontGlassZ], [sign * beltHalfWidth, beltY, rearGlassZ],
+      [sign * roofHalfWidth, roofY, rearRoofZ], [sign * roofHalfWidth, roofY, frontRoofZ]
     ], glassMat);
-    part(new THREE.BoxGeometry(0.2, 0.11, 0.28), paint, [sign * 1.02, 1.08, 0.48]);
+    part(new THREE.BoxGeometry(0.2, 0.11, 0.28), paint, [sign * (profile.widths[2] + 0.04), 1.08, frontGlassZ - 0.12]);
   }
-  part(new THREE.BoxGeometry(0.94, 0.23, 0.09), grilleMat, [0, 0.71, 2.13]);
-  part(new THREE.BoxGeometry(1.72, 0.1, 0.12), darkMat, [0, 0.57, 2.08]);
-  part(new THREE.BoxGeometry(2.08, 0.15, 0.17), darkMat, [0, 0.54, -2.06]);
-  part(new THREE.BoxGeometry(1.85, 0.1, 0.34), darkMat, [0, 0.56, -2.15]);
-  for (const x of [-0.62, 0.62]) {
-    part(new THREE.BoxGeometry(0.3, 0.11, 0.11), whiteMat, [x, 0.79, 2.1]);
-    part(new THREE.BoxGeometry(0.38, 0.12, 0.1), redMat, [x, 0.83, -2.1]);
-    part(new THREE.CylinderGeometry(0.055, 0.055, 0.2, 10), darkMat, [x, 1.34, -1.83]);
+  const frontZ = 2.18 * profile.length;
+  const rearZ = -2.15 * profile.length;
+  const noseWidth = profile.widths[0];
+  const noseY = 0.8;
+  part(new THREE.BoxGeometry(1.85 * profile.widths[2], 0.1, 0.12), darkMat, [0, 0.57, frontZ - 0.04]);
+  part(new THREE.BoxGeometry(1.95 * profile.widths[5], 0.15, 0.17), darkMat, [0, 0.54, rearZ + 0.08]);
+  part(new THREE.BoxGeometry(1.8 * profile.widths[5], 0.1, 0.34), darkMat, [0, 0.56, rearZ]);
+
+  const grilleWidth = profile.grille.includes('kidney') ? 0.78 : profile.grille === 'panamericana' ? 0.8 : 1.18 * noseWidth;
+  const grilleHeight = profile.grille === 'kidney-tall' ? 0.48 : profile.grille === 'panamericana' ? 0.55 : 0.3;
+  const grilleY = profile.grille.includes('kidney') ? 0.76 : 0.7;
+  if (profile.grille.includes('kidney')) {
+    for (const x of [-0.22, 0.22]) {
+      part(new THREE.BoxGeometry(0.36, grilleHeight, 0.08), grilleMat, [x, grilleY, frontZ - 0.03]);
+      for (let slat = -1; slat <= 1; slat++) {
+        part(new THREE.BoxGeometry(0.025, grilleHeight * 0.82, 0.025), rimMat, [x + slat * 0.09, grilleY, frontZ + 0.015]);
+      }
+    }
+  } else {
+    part(new THREE.BoxGeometry(grilleWidth, grilleHeight, 0.08), grilleMat, [0, grilleY, frontZ - 0.03]);
+    const slatCount = profile.grille === 'panamericana' ? 7 : profile.grille === 'triple' ? 3 : 0;
+    for (let slat = 0; slat < slatCount; slat++) {
+      const x = (slat - (slatCount - 1) / 2) * (grilleWidth / (slatCount + 1));
+      part(new THREE.BoxGeometry(profile.grille === 'panamericana' ? 0.035 : 0.025, grilleHeight * 0.84, 0.025), rimMat, [x, grilleY, frontZ + 0.015]);
+    }
+    if (profile.grille === 'mustang') {
+      part(new THREE.BoxGeometry(0.32, 0.035, 0.03), rimMat, [0, grilleY, frontZ + 0.035]);
+      part(new THREE.BoxGeometry(0.32, 0.035, 0.03), rimMat, [0, grilleY - 0.09, frontZ + 0.035]);
+    }
   }
-  for (const x of [-0.76, 0.76]) {
-    part(new THREE.BoxGeometry(0.055, 0.08, 0.72), darkMat, [x, 0.65, -0.3]);
+  part(new THREE.BoxGeometry(1.9 * profile.widths[2], 0.08, 0.36), darkMat, [0, 0.55, frontZ + 0.03]);
+
+  for (const sign of [-1, 1]) {
+    const x = sign * noseWidth * 0.69;
+    if (profile.nose === 'round' || profile.nose === 'gtr') {
+      const light = part(new THREE.SphereGeometry(profile.nose === 'gtr' ? 0.17 : 0.14, 14, 10), whiteMat, [x, noseY, frontZ - 0.14]);
+      light.scale.set(1, 0.65, 0.32);
+    } else {
+      const headlight = part(
+        new THREE.BoxGeometry(profile.nose === 'mustang' ? 0.44 : 0.38, 0.085, 0.1),
+        whiteMat,
+        [x, noseY, frontZ - 0.14]
+      );
+      headlight.rotation.z = sign * (profile.nose === 'swept' || profile.nose === 'angular' ? -0.16 : 0);
+    }
+    if (profile.nose === 'gtr') {
+      part(new THREE.BoxGeometry(0.2, 0.2, 0.08), whiteMat, [sign * 0.43, 0.68, frontZ - 0.12]);
+    }
+    if (profile.tail === 'quad-round') {
+      for (const dx of [-0.13, 0.13]) {
+        const lamp = part(new THREE.CylinderGeometry(0.105, 0.105, 0.07, 16), redMat, [sign * 0.68 + dx, 0.84, rearZ - 0.015]);
+        lamp.rotation.x = Math.PI / 2;
+      }
+    } else if (profile.tail === 'tri-bar') {
+      for (let bar = 0; bar < 3; bar++) {
+        part(new THREE.BoxGeometry(0.075, 0.24, 0.07), redMat, [sign * 0.75 + sign * bar * 0.09, 0.84, rearZ - 0.015]);
+      }
+    } else if (profile.tail === 'civic-c') {
+      part(new THREE.BoxGeometry(0.08, 0.29, 0.08), redMat, [sign * 0.87, 0.86, rearZ - 0.015]);
+      part(new THREE.BoxGeometry(0.2, 0.07, 0.08), redMat, [sign * 0.77, 0.99, rearZ - 0.015]);
+      part(new THREE.BoxGeometry(0.2, 0.07, 0.08), redMat, [sign * 0.77, 0.73, rearZ - 0.015]);
+    } else {
+      part(new THREE.BoxGeometry(profile.tail === 'lightbar' ? 0.9 : 0.42, 0.105, 0.08), redMat, [sign * (profile.tail === 'lightbar' ? 0.42 : 0.67), 0.85, rearZ - 0.015]);
+    }
   }
-  const wing = part(new THREE.BoxGeometry(2.04, 0.1, 0.38), paint, [0, 1.45, -1.92]);
-  wing.rotation.x = -0.06;
-  for (const x of [-0.63, 0.63]) {
-    part(new THREE.BoxGeometry(0.075, 0.42, 0.08), darkMat, [x, 1.24, -1.85]);
+  if (profile.tail === 'lightbar') part(new THREE.BoxGeometry(0.82, 0.07, 0.08), redMat, [0, 0.87, rearZ - 0.015]);
+
+  const frontAxleZ = profile.wheelbase;
+  const rearAxleZ = -profile.wheelbase;
+  for (const sign of [-1, 1]) {
+    if (profile.side === '911-intake' || profile.side === 'gtr-intake' || profile.side === 'mid-intake') {
+      const intakeZ = profile.side === '911-intake' ? rearAxleZ + 0.48 : profile.side === 'mid-intake' ? 0.05 : -0.1;
+      part(new THREE.BoxGeometry(0.075, 0.24, profile.side === 'gtr-intake' ? 0.56 : 0.38), grilleMat, [sign * (profile.widths[5] + 0.01), 0.79, intakeZ]);
+      part(new THREE.BoxGeometry(0.035, 0.12, 0.25), rimMat, [sign * (profile.widths[5] + 0.025), 0.79, intakeZ]);
+    } else if (profile.side === 'gill') {
+      for (let gill = 0; gill < 3; gill++) {
+        const trim = part(new THREE.BoxGeometry(0.045, 0.18, 0.055), rimMat, [sign * 1.01, 0.83, 0.2 - gill * 0.12]);
+        trim.rotation.y = sign * 0.2;
+      }
+    } else if (profile.side === 'mustang-scoop') {
+      part(new THREE.BoxGeometry(0.07, 0.2, 0.48), darkMat, [sign * 1.02, 0.82, -0.25]);
+    }
+    if (profile.side === 'four-door') {
+      for (const seamZ of [-0.38, 0.55]) {
+        part(new THREE.BoxGeometry(0.025, 0.35, 0.025), darkMat, [sign * 1.015, 0.82, seamZ]);
+      }
+    }
+    const skirt = part(new THREE.BoxGeometry(0.075, 0.11, 1.48 * profile.length), darkMat, [sign * (profile.widths[3] + 0.015), 0.59, -0.05]);
+    skirt.rotation.y = sign * 0.015;
+    part(new THREE.BoxGeometry(0.07, 0.1, 0.28), paint, [sign * (profile.widths[1] + 0.025), 0.76, frontAxleZ]);
+    part(new THREE.BoxGeometry(0.07, 0.1, 0.28), paint, [sign * (profile.widths[5] + 0.025), 0.76, rearAxleZ]);
+    part(new THREE.BoxGeometry(0.055, 0.08, 0.58), darkMat, [sign * (profile.cabinWidth + 0.02), 0.66, profile.cabinZ]);
+    part(new THREE.CylinderGeometry(0.055, 0.055, 0.2, 10), darkMat, [sign * (profile.cabinWidth + 0.14), roofY - 0.03, rearGlassZ + 0.08]);
   }
+  if (profile.wing !== 'lip') {
+    const wingHeight = profile.wing === 'hatch' ? 1.72 : profile.wing === 'cup' ? 1.38 : 1.48;
+    const wingWidth = profile.wing === 'hatch' ? 1.72 : profile.wing === 'swan' ? 1.82 : 2.06;
+    const wing = part(new THREE.BoxGeometry(wingWidth, 0.11, profile.wing === 'hatch' ? 0.26 : 0.38), paint, [0, wingHeight, rearZ + 0.22]);
+    wing.rotation.x = -0.06;
+    for (const x of [-0.62, 0.62]) {
+      part(new THREE.BoxGeometry(0.075, wingHeight - 1.03, 0.08), darkMat, [x, (wingHeight + 1.03) / 2, rearZ + 0.28]);
+    }
+  } else {
+    part(new THREE.BoxGeometry(1.68, 0.1, 0.22), paint, [0, 1.02, rearZ + 0.25]);
+  }
+  if (profile.grille.includes('kidney') || profile.grille === 'panamericana') {
+    for (const sign of [-1, 1]) {
+      const canard = part(new THREE.BoxGeometry(0.13, 0.19, 0.08), paint, [sign * 0.91, 0.7, frontZ + 0.01]);
+      canard.rotation.z = sign * 0.18;
+    }
+  }
+  if (profile.nose === 'gtr' || profile.nose === 'mustang') {
+    part(new THREE.BoxGeometry(0.16, 0.13, 1.08), paint, [0, 1.08, 0.7]);
+  }
+
   const tireGeometry = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 20);
   const hubGeometry = new THREE.CylinderGeometry(0.21, 0.21, 0.315, 16);
-  for (const x of [-1.06, 1.06]) {
-    for (const z of [-1.34, 1.34]) {
+  for (const x of [-profile.track, profile.track]) {
+    for (const z of [rearAxleZ, frontAxleZ]) {
       const pivot = new THREE.Group();
       pivot.position.set(x, 0.47, z);
       parent.add(pivot);
@@ -418,13 +536,13 @@ function buildCarModel(parent, paint, profileName = 'coupe') {
       tire.rotation.z = Math.PI / 2;
       const hub = part(hubGeometry, rimMat, [0, 0, 0], pivot);
       hub.rotation.z = Math.PI / 2;
-      wheels.push({ pivot, tire, isFront: z > 0 });
+      wheels.push({ pivot, tire, isFront: z === frontAxleZ });
     }
   }
   return wheels;
 }
 
-let wheelMeshes = buildCarModel(car, bodyMat);
+let wheelMeshes = buildCarModel(car, bodyMat, '911');
 
 function createRival(index, count) {
   const group = new THREE.Group();
@@ -432,7 +550,7 @@ function createRival(index, count) {
   const rivalBody = new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.35, side: THREE.DoubleSide });
   const classEntries = Object.entries(vehicles).filter(([, rivalVehicle]) => rivalVehicle.className === vehicle.className);
   const [rivalId, rivalVehicle] = classEntries[(index + 1) % classEntries.length] ?? Object.entries(vehicles)[index % Object.keys(vehicles).length];
-  const wheels = buildCarModel(group, rivalBody, rivalVehicle.shape);
+  const wheels = buildCarModel(group, rivalBody, rivalVehicle.model);
   scene.add(group);
   const distance = (index - (count - 1) / 2) * 11;
   const lane = index % 2 === 0 ? -3.1 : 3.1;
@@ -490,15 +608,15 @@ const corners = [
 ];
 
 const vehicles = {
-  '911-gt3': { name: 'PORSCHE 911 GT3', className: 'GT3', color: 0xd8dbd4, shape: 'coupe', maxSpeed: 92, acceleration: 8.6, braking: 13.5, maxLateralG: 1.35, mass: 1430, frontWeight: 0.42, steeringLock: 0.56, power: 510 },
-  'm4-gt3': { name: 'BMW M4 GT3', className: 'GT3', color: 0x174d8c, shape: 'coupe', maxSpeed: 88, acceleration: 8.2, braking: 13.8, maxLateralG: 1.4, mass: 1400, frontWeight: 0.46, steeringLock: 0.55, power: 500 },
-  'amg-gt3': { name: 'MERCEDES-AMG GT3', className: 'GT3', color: 0x7d1d24, shape: 'coupe', maxSpeed: 90, acceleration: 8, braking: 14, maxLateralG: 1.32, mass: 1410, frontWeight: 0.45, steeringLock: 0.55, power: 510 },
-  '718-gt4': { name: 'PORSCHE 718 CAYMAN GT4', className: 'GT4', color: 0xd7b42a, shape: 'coupe', maxSpeed: 76, acceleration: 6.8, braking: 12, maxLateralG: 1.18, mass: 1370, frontWeight: 0.43, steeringLock: 0.59, power: 420 },
-  'gr86-cup': { name: 'TOYOTA GR86 CUP', className: 'CUP', color: 0xb92823, shape: 'coupe', maxSpeed: 66, acceleration: 5.5, braking: 10.5, maxLateralG: 0.98, mass: 1280, frontWeight: 0.53, steeringLock: 0.62, power: 235 },
-  'civic-type-r': { name: 'HONDA CIVIC TYPE R', className: 'TOURING', color: 0x2d844e, shape: 'hatch', maxSpeed: 72, acceleration: 6.2, braking: 11.5, maxLateralG: 1.08, mass: 1320, frontWeight: 0.61, steeringLock: 0.62, power: 315 },
-  'nissan-gt-r': { name: 'NISSAN GT-R NISMO', className: 'GT3', color: 0x48515a, shape: 'supercar', maxSpeed: 96, acceleration: 8.8, braking: 14, maxLateralG: 1.36, mass: 1570, frontWeight: 0.54, steeringLock: 0.52, power: 600 },
-  'mustang-gt4': { name: 'FORD MUSTANG DARK HORSE', className: 'GT4', color: 0x245792, shape: 'muscle', maxSpeed: 82, acceleration: 7.3, braking: 12.4, maxLateralG: 1.1, mass: 1660, frontWeight: 0.54, steeringLock: 0.53, power: 500 },
-  'm3-sedan': { name: 'BMW M3 COMPETITION', className: 'TOURING', color: 0x86263c, shape: 'sedan', maxSpeed: 84, acceleration: 7.6, braking: 12.8, maxLateralG: 1.16, mass: 1580, frontWeight: 0.51, steeringLock: 0.55, power: 510 }
+  '911-gt3': { name: 'PORSCHE 911 GT3', className: 'GT3', color: 0xd8dbd4, model: '911', maxSpeed: 92, acceleration: 8.6, braking: 13.5, maxLateralG: 1.35, mass: 1430, frontWeight: 0.42, steeringLock: 0.56, power: 510 },
+  'm4-gt3': { name: 'BMW M4 GT3', className: 'GT3', color: 0x174d8c, model: 'm4', maxSpeed: 88, acceleration: 8.2, braking: 13.8, maxLateralG: 1.4, mass: 1400, frontWeight: 0.46, steeringLock: 0.55, power: 500 },
+  'amg-gt3': { name: 'MERCEDES-AMG GT3', className: 'GT3', color: 0x7d1d24, model: 'amg', maxSpeed: 90, acceleration: 8, braking: 14, maxLateralG: 1.32, mass: 1410, frontWeight: 0.45, steeringLock: 0.55, power: 510 },
+  '718-gt4': { name: 'PORSCHE 718 CAYMAN GT4', className: 'GT4', color: 0xd7b42a, model: 'cayman', maxSpeed: 76, acceleration: 6.8, braking: 12, maxLateralG: 1.18, mass: 1370, frontWeight: 0.43, steeringLock: 0.59, power: 420 },
+  'gr86-cup': { name: 'TOYOTA GR86 CUP', className: 'CUP', color: 0xb92823, model: 'gr86', maxSpeed: 66, acceleration: 5.5, braking: 10.5, maxLateralG: 0.98, mass: 1280, frontWeight: 0.53, steeringLock: 0.62, power: 235 },
+  'civic-type-r': { name: 'HONDA CIVIC TYPE R', className: 'TOURING', color: 0x2d844e, model: 'civic', maxSpeed: 72, acceleration: 6.2, braking: 11.5, maxLateralG: 1.08, mass: 1320, frontWeight: 0.61, steeringLock: 0.62, power: 315 },
+  'nissan-gt-r': { name: 'NISSAN GT-R NISMO', className: 'GT3', color: 0x48515a, model: 'gtr', maxSpeed: 96, acceleration: 8.8, braking: 14, maxLateralG: 1.36, mass: 1570, frontWeight: 0.54, steeringLock: 0.52, power: 600 },
+  'mustang-gt4': { name: 'FORD MUSTANG DARK HORSE', className: 'GT4', color: 0x245792, model: 'mustang', maxSpeed: 82, acceleration: 7.3, braking: 12.4, maxLateralG: 1.1, mass: 1660, frontWeight: 0.54, steeringLock: 0.53, power: 500 },
+  'm3-sedan': { name: 'BMW M3 COMPETITION', className: 'TOURING', color: 0x86263c, model: 'm3', maxSpeed: 84, acceleration: 7.6, braking: 12.8, maxLateralG: 1.16, mass: 1580, frontWeight: 0.51, steeringLock: 0.55, power: 510 }
 };
 const engines = {
   'i4-2.0': { name: '2.0L Inline-4', power: 200, mass: 145, cost: 0 },
@@ -603,7 +721,7 @@ function rebuildPlayerModel() {
     car.remove(child);
   }
   bodyMat.color.setHex(vehicle.color);
-  wheelMeshes = buildCarModel(car, bodyMat, vehicle.shape);
+  wheelMeshes = buildCarModel(car, bodyMat, vehicle.model);
 }
 
 function refreshGarage() {
