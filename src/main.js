@@ -228,11 +228,59 @@ crownMeshes.forEach((mesh, index) => {
 
 const car = new THREE.Group();
 scene.add(car);
-const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd8dbd4, metalness: 0.68, roughness: 0.26 });
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0xd8dbd4, metalness: 0.68, roughness: 0.26, side: THREE.DoubleSide });
 const darkMat = new THREE.MeshStandardMaterial({ color: 0x111515, metalness: 0.35, roughness: 0.4 });
-const glassMat = new THREE.MeshStandardMaterial({ color: 0x20363c, metalness: 0.65, roughness: 0.18 });
+const glassMat = new THREE.MeshStandardMaterial({ color: 0x20363c, metalness: 0.65, roughness: 0.18, side: THREE.DoubleSide });
 const redMat = new THREE.MeshStandardMaterial({ color: 0xd72b1e, emissive: 0x6a0802, emissiveIntensity: 0.7 });
 const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f0e9, emissive: 0x46443d, emissiveIntensity: 0.15 });
+const rubberMat = new THREE.MeshStandardMaterial({ color: 0x101212, roughness: 0.94 });
+const rimMat = new THREE.MeshStandardMaterial({ color: 0xa9aea9, metalness: 0.82, roughness: 0.24 });
+const grilleMat = new THREE.MeshStandardMaterial({ color: 0x090c0c, roughness: 0.72 });
+const carShellGeometry = (() => {
+  const stations = [
+    { z: -2.2, width: 0.78, low: 0.56, high: 0.91 },
+    { z: -1.85, width: 1.0, low: 0.53, high: 1.02 },
+    { z: -1.1, width: 1.04, low: 0.52, high: 1.06 },
+    { z: 0, width: 1.02, low: 0.52, high: 1.03 },
+    { z: 0.85, width: 0.96, low: 0.54, high: 0.92 },
+    { z: 1.65, width: 0.86, low: 0.57, high: 0.8 },
+    { z: 2.18, width: 0.7, low: 0.61, high: 0.72 }
+  ];
+  const outline = [[-0.82, 0], [0.82, 0], [1, 0.12], [0.98, 0.72], [0.78, 1], [-0.78, 1], [-0.98, 0.72], [-1, 0.12]];
+  const vertices = [];
+  const indices = [];
+  for (const { z, width, low, high } of stations) {
+    for (const [xRatio, yRatio] of outline) {
+      vertices.push(xRatio * width, low + (high - low) * yRatio, z);
+    }
+  }
+  for (let station = 0; station < stations.length - 1; station++) {
+    for (let edge = 0; edge < outline.length; edge++) {
+      const next = (edge + 1) % outline.length;
+      const a = station * outline.length + edge;
+      const b = (station + 1) * outline.length + edge;
+      const c = station * outline.length + next;
+      const d = (station + 1) * outline.length + next;
+      indices.push(a, b, c, c, b, d);
+    }
+  }
+  const rearCenter = vertices.length / 3;
+  vertices.push(0, (stations[0].low + stations[0].high) / 2, stations[0].z);
+  const frontCenter = vertices.length / 3;
+  const lastStation = stations[stations.length - 1];
+  vertices.push(0, (lastStation.low + lastStation.high) / 2, lastStation.z);
+  const frontRing = (stations.length - 1) * outline.length;
+  for (let edge = 0; edge < outline.length; edge++) {
+    const next = (edge + 1) % outline.length;
+    indices.push(rearCenter, next, edge);
+    indices.push(frontCenter, frontRing + edge, frontRing + next);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+})();
 
 function carPart(geometry, material, position, parent = car) {
   const mesh = new THREE.Mesh(geometry, material);
@@ -243,50 +291,80 @@ function carPart(geometry, material, position, parent = car) {
   return mesh;
 }
 
-carPart(new THREE.BoxGeometry(2.15, 0.54, 4.35), bodyMat, [0, 0.82, 0]);
-carPart(new THREE.BoxGeometry(1.75, 0.55, 2.05), glassMat, [0, 1.3, -0.13]);
-carPart(new THREE.BoxGeometry(2.2, 0.12, 0.18), darkMat, [0, 0.53, -2.05]);
-carPart(new THREE.BoxGeometry(2.25, 0.16, 0.19), darkMat, [0, 0.53, 2.05]);
-carPart(new THREE.BoxGeometry(2.32, 0.1, 0.55), darkMat, [0, 0.63, -2.42]);
-carPart(new THREE.BoxGeometry(1.84, 0.11, 0.24), darkMat, [0, 1.55, -0.5]);
-for (const x of [-0.75, 0.75]) {
-  carPart(new THREE.BoxGeometry(0.32, 0.1, 0.24), whiteMat, [x, 0.84, -2.2]);
-  carPart(new THREE.BoxGeometry(0.42, 0.13, 0.16), redMat, [x, 0.83, 2.2]);
+function carQuad(parent, vertices, material) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices.flat(), 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.computeVertexNormals();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.castShadow = true;
+  parent.add(mesh);
+  return mesh;
 }
-const wheelGeometry = new THREE.CylinderGeometry(0.43, 0.43, 0.3, 16);
-const wheelMeshes = [];
-for (const x of [-1.12, 1.12]) {
-  for (const z of [-1.42, 1.42]) {
-    const wheel = carPart(wheelGeometry, darkMat, [x, 0.48, z]);
-    wheel.rotation.z = Math.PI / 2;
-    wheelMeshes.push(wheel);
+
+function buildCarModel(parent, paint) {
+  const wheels = [];
+  const part = (geometry, material, position, target = parent) => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(...position);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    target.add(mesh);
+    return mesh;
+  };
+  part(carShellGeometry, paint, [0, 0, 0]);
+  const canopy = part(new THREE.SphereGeometry(1, 20, 12), glassMat, [0, 1.14, -0.08]);
+  canopy.scale.set(0.8, 0.48, 1.03);
+  carQuad(parent, [[-0.73, 1.03, 0.73], [0.73, 1.03, 0.73], [0.58, 1.43, 0.32], [-0.58, 1.43, 0.32]], glassMat);
+  carQuad(parent, [[0.73, 1.02, -0.75], [-0.73, 1.02, -0.75], [-0.59, 1.43, -0.49], [0.59, 1.43, -0.49]], glassMat);
+  for (const sign of [-1, 1]) {
+    carQuad(parent, [
+      [sign * 0.83, 1.02, 0.72], [sign * 0.83, 1.02, -0.75],
+      [sign * 0.72, 1.39, -0.49], [sign * 0.72, 1.39, 0.3]
+    ], glassMat);
+    part(new THREE.BoxGeometry(0.2, 0.11, 0.28), paint, [sign * 1.02, 1.08, 0.48]);
   }
+  part(new THREE.BoxGeometry(0.94, 0.23, 0.09), grilleMat, [0, 0.71, 2.13]);
+  part(new THREE.BoxGeometry(1.72, 0.1, 0.12), darkMat, [0, 0.57, 2.08]);
+  part(new THREE.BoxGeometry(2.08, 0.15, 0.17), darkMat, [0, 0.54, -2.06]);
+  part(new THREE.BoxGeometry(1.85, 0.1, 0.34), darkMat, [0, 0.56, -2.15]);
+  for (const x of [-0.62, 0.62]) {
+    part(new THREE.BoxGeometry(0.3, 0.11, 0.11), whiteMat, [x, 0.79, 2.1]);
+    part(new THREE.BoxGeometry(0.38, 0.12, 0.1), redMat, [x, 0.83, -2.1]);
+    part(new THREE.CylinderGeometry(0.055, 0.055, 0.2, 10), darkMat, [x, 1.34, -1.83]);
+  }
+  for (const x of [-0.76, 0.76]) {
+    part(new THREE.BoxGeometry(0.055, 0.08, 0.72), darkMat, [x, 0.65, -0.3]);
+  }
+  const wing = part(new THREE.BoxGeometry(2.04, 0.1, 0.38), paint, [0, 1.45, -1.92]);
+  wing.rotation.x = -0.06;
+  for (const x of [-0.63, 0.63]) {
+    part(new THREE.BoxGeometry(0.075, 0.42, 0.08), darkMat, [x, 1.24, -1.85]);
+  }
+  const tireGeometry = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 20);
+  const hubGeometry = new THREE.CylinderGeometry(0.21, 0.21, 0.315, 16);
+  for (const x of [-1.06, 1.06]) {
+    for (const z of [-1.34, 1.34]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, 0.47, z);
+      parent.add(pivot);
+      const tire = part(tireGeometry, rubberMat, [0, 0, 0], pivot);
+      tire.rotation.z = Math.PI / 2;
+      const hub = part(hubGeometry, rimMat, [0, 0, 0], pivot);
+      hub.rotation.z = Math.PI / 2;
+      wheels.push({ pivot, tire, isFront: z > 0 });
+    }
+  }
+  return wheels;
 }
+
+const wheelMeshes = buildCarModel(car, bodyMat);
 
 function createRival(index, count) {
   const group = new THREE.Group();
   const color = [0x1767a6, 0xd13826, 0xe6e1d3, 0x4c6c47, 0x8e3f77, 0xc28b27][index % 6];
-  const rivalBody = new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.35 });
-  const rivalGlass = new THREE.MeshStandardMaterial({ color: 0x17272a, metalness: 0.35, roughness: 0.28 });
-  const rivalDark = new THREE.MeshStandardMaterial({ color: 0x141716, roughness: 0.55 });
-  const part = (geometry, material, position) => {
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(...position);
-    mesh.castShadow = true;
-    group.add(mesh);
-    return mesh;
-  };
-  part(new THREE.BoxGeometry(2.05, 0.62, 4.25), rivalBody, [0, 0.78, 0]);
-  part(new THREE.BoxGeometry(1.72, 0.52, 1.9), rivalGlass, [0, 1.28, -0.08]);
-  part(new THREE.BoxGeometry(2.25, 0.12, 0.5), rivalDark, [0, 0.61, -2.35]);
-  const wheels = [];
-  for (const x of [-1.08, 1.08]) {
-    for (const z of [-1.35, 1.35]) {
-      const wheel = part(wheelGeometry, rivalDark, [x, 0.46, z]);
-      wheel.rotation.z = Math.PI / 2;
-      wheels.push(wheel);
-    }
-  }
+  const rivalBody = new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.35, side: THREE.DoubleSide });
+  const wheels = buildCarModel(group, rivalBody);
   scene.add(group);
   const distance = (index - (count - 1) / 2) * 11;
   const lane = index % 2 === 0 ? -3.1 : 3.1;
@@ -307,11 +385,11 @@ function updateRivals(dt) {
     const pose = pointAtProgress(rival.distance / trackLength);
     rival.group.position.set(
       pose.point.x + pose.normal.x * rival.lane,
-      pose.y + 0.08,
+      pose.y + 0.02,
       pose.point.z + pose.normal.z * rival.lane
     );
     rival.group.rotation.y = Math.atan2(pose.tangent.x, pose.tangent.z);
-    for (const wheel of rival.wheels) wheel.rotation.x -= rival.speed * dt * 0.22;
+    for (const wheel of rival.wheels) wheel.tire.rotation.x -= rival.speed * dt / 0.42;
   }
 }
 
@@ -340,20 +418,24 @@ const corners = [
 ];
 
 const vehicles = {
-  '911-gt3': { name: 'PORSCHE 911 GT3', className: 'GT3', color: 0xd8dbd4, maxSpeed: 92, acceleration: 25, braking: 48, grip: 1.8 },
-  'm4-gt3': { name: 'BMW M4 GT3', className: 'GT3', color: 0x174d8c, maxSpeed: 88, acceleration: 24, braking: 49, grip: 1.9 },
-  'amg-gt3': { name: 'MERCEDES-AMG GT3', className: 'GT3', color: 0x7d1d24, maxSpeed: 90, acceleration: 23, braking: 51, grip: 1.85 },
-  '718-gt4': { name: 'PORSCHE 718 CAYMAN GT4', className: 'GT4', color: 0xd7b42a, maxSpeed: 76, acceleration: 19, braking: 42, grip: 1.55 },
-  'gr86-cup': { name: 'TOYOTA GR86 CUP', className: 'CUP', color: 0xb92823, maxSpeed: 66, acceleration: 16, braking: 36, grip: 1.35 }
+  '911-gt3': { name: 'PORSCHE 911 GT3', className: 'GT3', color: 0xd8dbd4, maxSpeed: 92, acceleration: 8.6, braking: 13.5, maxLateralG: 1.35, mass: 1430, frontWeight: 0.42, steeringLock: 0.54 },
+  'm4-gt3': { name: 'BMW M4 GT3', className: 'GT3', color: 0x174d8c, maxSpeed: 88, acceleration: 8.2, braking: 13.8, maxLateralG: 1.4, mass: 1400, frontWeight: 0.46, steeringLock: 0.52 },
+  'amg-gt3': { name: 'MERCEDES-AMG GT3', className: 'GT3', color: 0x7d1d24, maxSpeed: 90, acceleration: 8, braking: 14, maxLateralG: 1.32, mass: 1410, frontWeight: 0.45, steeringLock: 0.52 },
+  '718-gt4': { name: 'PORSCHE 718 CAYMAN GT4', className: 'GT4', color: 0xd7b42a, maxSpeed: 76, acceleration: 6.8, braking: 12, maxLateralG: 1.18, mass: 1370, frontWeight: 0.43, steeringLock: 0.56 },
+  'gr86-cup': { name: 'TOYOTA GR86 CUP', className: 'CUP', color: 0xb92823, maxSpeed: 66, acceleration: 5.5, braking: 10.5, maxLateralG: 0.98, mass: 1280, frontWeight: 0.53, steeringLock: 0.58 }
 };
 let vehicle = vehicles[carSelect.value];
 const startPoint = frameAt(0);
 let progress = 0;
 let raceDistance = 0;
-let lateral = 0;
+const playerPosition = startPoint.point.clone();
+let heading = Math.atan2(startPoint.tangent.x, startPoint.tangent.z);
 let lateralVelocity = 0;
 let speed = 0;
 let steer = 0;
+let yawRate = 0;
+let lateralAcceleration = 0;
+let longitudinalAcceleration = 0;
 let lapStarted = false;
 let paused = false;
 let cameraMode = 0;
@@ -420,37 +502,69 @@ function pointAtProgress(t) {
   return { point, tangent, normal, y: point.y, index };
 }
 
+function projectToTrack(position) {
+  let bestProgress = progress * samples;
+  let bestDistanceSquared = Infinity;
+  const search = (center, radius) => {
+    for (let offset = -radius; offset <= radius; offset++) {
+      const index = ((center + offset) % samples + samples) % samples;
+      const next = (index + 1) % samples;
+      const a = path[index];
+      const b = path[next];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const lengthSquared = dx * dx + dz * dz;
+      const blend = lengthSquared === 0 ? 0 : THREE.MathUtils.clamp(((position.x - a.x) * dx + (position.z - a.z) * dz) / lengthSquared, 0, 1);
+      const px = a.x + dx * blend;
+      const pz = a.z + dz * blend;
+      const distanceSquared = (position.x - px) ** 2 + (position.z - pz) ** 2;
+      if (distanceSquared < bestDistanceSquared) {
+        bestDistanceSquared = distanceSquared;
+        bestProgress = index + blend;
+      }
+    }
+  };
+  search(Math.round(progress * samples), 96);
+  if (bestDistanceSquared > 4900) {
+    bestDistanceSquared = Infinity;
+    search(0, Math.floor(samples / 2));
+  }
+  const pose = pointAtProgress(bestProgress / samples);
+  pose.distanceSquared = bestDistanceSquared;
+  return pose;
+}
+
+const mapBounds = path.reduce((bounds, point) => ({
+  minX: Math.min(bounds.minX, point.x), maxX: Math.max(bounds.maxX, point.x),
+  minZ: Math.min(bounds.minZ, point.z), maxZ: Math.max(bounds.maxZ, point.z)
+}), { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity });
+const mapWidth = mapCanvas.width;
+const mapHeight = mapCanvas.height;
+const mapScale = Math.min((mapWidth - 30) / (mapBounds.maxX - mapBounds.minX), (mapHeight - 24) / (mapBounds.maxZ - mapBounds.minZ));
+const mapXOffset = (mapWidth - (mapBounds.maxX - mapBounds.minX) * mapScale) / 2;
+const mapYOffset = (mapHeight - (mapBounds.maxZ - mapBounds.minZ) * mapScale) / 2;
+const mapPoint = (point) => [mapXOffset + (point.x - mapBounds.minX) * mapScale, mapHeight - mapYOffset - (point.z - mapBounds.minZ) * mapScale];
+const trackMapPath = new Path2D();
+path.forEach((point, index) => {
+  const [x, y] = mapPoint(point);
+  if (index === 0) trackMapPath.moveTo(x, y);
+  else trackMapPath.lineTo(x, y);
+});
+trackMapPath.closePath();
+
 function drawMap() {
-  const width = mapCanvas.width;
-  const height = mapCanvas.height;
-  mapContext.clearRect(0, 0, width, height);
+  mapContext.clearRect(0, 0, mapWidth, mapHeight);
   mapContext.fillStyle = 'rgba(11, 15, 11, .45)';
-  mapContext.fillRect(0, 0, width, height);
-  const bounds = path.reduce((acc, point) => ({
-    minX: Math.min(acc.minX, point.x), maxX: Math.max(acc.maxX, point.x),
-    minZ: Math.min(acc.minZ, point.z), maxZ: Math.max(acc.maxZ, point.z)
-  }), { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity });
-  const scale = Math.min((width - 30) / (bounds.maxX - bounds.minX), (height - 24) / (bounds.maxZ - bounds.minZ));
-  const xOffset = (width - (bounds.maxX - bounds.minX) * scale) / 2;
-  const yOffset = (height - (bounds.maxZ - bounds.minZ) * scale) / 2;
-  const mapPoint = (point) => [xOffset + (point.x - bounds.minX) * scale, height - yOffset - (point.z - bounds.minZ) * scale];
-  mapContext.beginPath();
-  path.forEach((point, index) => {
-    const [x, y] = mapPoint(point);
-    if (index === 0) mapContext.moveTo(x, y);
-    else mapContext.lineTo(x, y);
-  });
-  mapContext.closePath();
+  mapContext.fillRect(0, 0, mapWidth, mapHeight);
   mapContext.lineJoin = 'round';
   mapContext.lineCap = 'round';
   mapContext.strokeStyle = 'rgba(255,255,255,.25)';
   mapContext.lineWidth = 6;
-  mapContext.stroke();
+  mapContext.stroke(trackMapPath);
   mapContext.strokeStyle = '#d5ff39';
   mapContext.lineWidth = 1.5;
-  mapContext.stroke();
-  const position = pointAtProgress(progress);
-  const [x, y] = mapPoint(position.point);
+  mapContext.stroke(trackMapPath);
+  const [x, y] = mapPoint(playerPosition);
   mapContext.beginPath();
   mapContext.arc(x, y, 4.2, 0, Math.PI * 2);
   mapContext.fillStyle = '#d5ff39';
@@ -460,20 +574,18 @@ function drawMap() {
   mapContext.shadowBlur = 0;
 }
 
-function placeCar() {
-  const point = pointAtProgress(progress);
-  const x = point.point.x + point.normal.x * lateral;
-  const z = point.point.z + point.normal.z * lateral;
-  car.position.set(x, point.y + 0.1, z);
-  const baseYaw = Math.atan2(point.tangent.x, point.tangent.z);
-  car.rotation.set(0, baseYaw - steer * Math.min(Math.abs(speed) / 170, 1) * 0.14, 0);
-  car.rotation.z = THREE.MathUtils.clamp(-lateralVelocity * 0.009, -0.13, 0.13);
-  for (const wheel of wheelMeshes) wheel.rotation.x -= speed * 0.0008;
-  return { point, x, z };
+function placeCar(point, dt) {
+  car.position.set(playerPosition.x, point.y + 0.02, playerPosition.z);
+  car.rotation.set(THREE.MathUtils.clamp(longitudinalAcceleration * 0.004, -0.08, 0.08), heading, THREE.MathUtils.clamp(-lateralAcceleration * 0.004, -0.11, 0.11));
+  for (const wheel of wheelMeshes) {
+    wheel.pivot.rotation.y = wheel.isFront ? steer * vehicle.steeringLock : 0;
+    wheel.tire.rotation.x -= speed * dt / 0.42;
+  }
+  return point;
 }
 
-function updateCamera(dt, point) {
-  const forward = point.tangent;
+function updateCamera(dt) {
+  const forward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
   const targetDistance = cameraMode === 0 ? 11 : cameraMode === 1 ? 17 : 7;
   const height = cameraMode === 0 ? 5.2 : cameraMode === 1 ? 8.5 : 2.7;
   const desired = new THREE.Vector3(
@@ -491,35 +603,65 @@ function updateCamera(dt, point) {
 }
 
 function update(dt) {
+  let point = projectToTrack(playerPosition);
   if (lapStarted && !paused) {
     elapsed += dt;
     const throttle = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
     const steeringInput = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
     const braking = keys.has(' ');
-    steer = THREE.MathUtils.damp(steer, steeringInput, 7.5, dt);
-    if (throttle > 0) speed += vehicle.acceleration * dt;
-    else if (throttle < 0 && speed > 0) speed = Math.max(0, speed - vehicle.braking * dt);
-    else if (throttle < 0) speed = Math.max(-10, speed - vehicle.acceleration * 0.45 * dt);
-    else speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - (braking ? 55 : 5.5) * dt);
-    if (braking && speed > 0) speed = Math.max(0, speed - 55 * dt);
-    else if (braking && speed < 0) speed = Math.min(0, speed + 55 * dt);
-    speed = THREE.MathUtils.clamp(speed, -10, vehicle.maxSpeed);
+    steer = THREE.MathUtils.damp(steer, steeringInput, 5.5, dt);
 
-    lateralVelocity += steer * (1.8 + Math.abs(speed) * 0.018) * vehicle.grip * dt;
-    lateralVelocity *= Math.exp(-dt * (braking ? 3.2 : 1.65 + vehicle.grip * 0.35));
-    lateral += lateralVelocity * dt * Math.min(Math.abs(speed) / 16, 1.45) * Math.sign(speed);
-    const outside = Math.max(0, Math.abs(lateral) - 7.4);
-    if (outside > 0) {
-      speed -= Math.sign(speed) * (8 + outside * 3.5) * dt;
-      lateralVelocity *= Math.exp(-dt * 2.2);
-      if (Math.abs(lateral) > 13) {
-        lateral = Math.sign(lateral) * 13;
-        speed *= 0.96;
-      }
+    const sideOffset = (playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z;
+    const onRoad = Math.abs(sideOffset) < 9.25;
+    const surfaceGrip = onRoad ? 1 : 0.34;
+    const speedBeforeUpdate = speed;
+    const speedMagnitude = Math.abs(speed);
+    const drag = 0.12 + speedMagnitude * speedMagnitude * vehicle.acceleration / (vehicle.maxSpeed * vehicle.maxSpeed) * (onRoad ? 1 : 3.5);
+    if (throttle !== 0 && speed !== 0 && Math.sign(throttle) !== Math.sign(speed)) {
+      speed = Math.sign(speed) * Math.max(0, speedMagnitude - vehicle.braking * dt);
+    } else if (throttle !== 0) {
+      const reverseFactor = speed < 0 ? 0.52 : 1;
+      speed += throttle * vehicle.acceleration * reverseFactor * dt;
     }
+    speed -= Math.sign(speed) * drag * dt;
+    if (braking && speed !== 0) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - vehicle.braking * 1.55 * dt);
+    speed = THREE.MathUtils.clamp(speed, -10, vehicle.maxSpeed);
+    longitudinalAcceleration = dt > 0 ? (speed - speedBeforeUpdate) / dt : 0;
+
+    const forwardSpeed = Math.abs(speed);
+    const direction = speed < 0 ? -1 : 1;
+    const steeringAngle = steer * vehicle.steeringLock * direction;
+    if (forwardSpeed > 2) {
+      const frontAxle = 1.18;
+      const rearAxle = 1.52;
+      const yawInertia = vehicle.mass * 2.55;
+      const tireForceLimit = vehicle.mass * 9.81 * vehicle.maxLateralG * surfaceGrip * (braking ? 0.78 : 1);
+      const corneringStiffness = tireForceLimit / 0.18;
+      const frontSlip = steeringAngle - Math.atan2(lateralVelocity + frontAxle * yawRate, forwardSpeed);
+      const rearSlip = -Math.atan2(lateralVelocity - rearAxle * yawRate, forwardSpeed);
+      const frontForce = THREE.MathUtils.clamp(frontSlip * corneringStiffness, -tireForceLimit * vehicle.frontWeight, tireForceLimit * vehicle.frontWeight);
+      const rearForce = THREE.MathUtils.clamp(rearSlip * corneringStiffness, -tireForceLimit * (1 - vehicle.frontWeight), tireForceLimit * (1 - vehicle.frontWeight));
+      lateralAcceleration = (frontForce * Math.cos(steeringAngle) + rearForce) / vehicle.mass - speed * yawRate;
+      const yawAcceleration = (frontAxle * frontForce * Math.cos(steeringAngle) - rearAxle * rearForce) / yawInertia;
+      lateralVelocity = THREE.MathUtils.clamp(lateralVelocity + lateralAcceleration * dt, -30, 30);
+      yawRate += yawAcceleration * dt;
+      const yawLimit = vehicle.maxLateralG * 9.81 / forwardSpeed;
+      yawRate = THREE.MathUtils.clamp(yawRate, -yawLimit, yawLimit);
+    } else {
+      lateralAcceleration = -lateralVelocity * 5;
+      lateralVelocity = THREE.MathUtils.damp(lateralVelocity, 0, 5, dt);
+      yawRate = THREE.MathUtils.damp(yawRate, 0, 4, dt);
+    }
+    heading += yawRate * dt;
+    const forwardX = Math.sin(heading);
+    const forwardZ = Math.cos(heading);
+    playerPosition.x += (forwardX * speed + Math.cos(heading) * lateralVelocity) * dt;
+    playerPosition.z += (forwardZ * speed - Math.sin(heading) * lateralVelocity) * dt;
+
     const previousProgress = progress;
-    raceDistance += speed * dt;
-    progress = ((raceDistance / trackLength) % 1 + 1) % 1;
+    point = projectToTrack(playerPosition);
+    progress = ((point.index / samples) % 1 + 1) % 1;
+    raceDistance += Math.max(0, speed) * dt;
     if (speed > 0 && previousProgress > 0.9 && progress < 0.1) {
       if (currentLap > 1 && elapsed < bestLap) {
         bestLap = elapsed;
@@ -531,8 +673,6 @@ function update(dt) {
       }
       currentLap += 1;
       elapsed = 0;
-      lateral = 0;
-      lateralVelocity = 0;
     }
     if (audioContext && oscillator && gainNode) {
       oscillator.frequency.setTargetAtTime(58 + Math.abs(speed) * 2.35, audioContext.currentTime, 0.08);
@@ -540,8 +680,8 @@ function update(dt) {
     }
     updateRivals(dt);
   }
-  const carPose = placeCar();
-  updateCamera(dt, carPose.point);
+  placeCar(point, dt);
+  updateCamera(dt);
   const kmh = Math.round(Math.abs(speed) * 3.6);
   speedElement.textContent = String(kmh).padStart(3, '0');
   speedFill.style.width = `${Math.min(100, Math.abs(speed) / vehicle.maxSpeed * 100)}%`;
@@ -567,8 +707,12 @@ document.querySelector('#start-button').addEventListener('click', () => {
   currentLap = 1;
   elapsed = 0;
   speed = 0;
-  lateral = 0;
+  playerPosition.copy(startPoint.point);
+  heading = Math.atan2(startPoint.tangent.x, startPoint.tangent.z);
   lateralVelocity = 0;
+  yawRate = 0;
+  lateralAcceleration = 0;
+  longitudinalAcceleration = 0;
   setGrid();
   const startingPosition = 1 + rivals.filter((rival) => rival.distance > raceDistance).length;
   racePositionElement.textContent = rivals.length ? `P${startingPosition} / ${rivals.length + 1}` : 'FREE DRIVE';
@@ -607,7 +751,7 @@ window.addEventListener('resize', () => {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.7));
 });
 
-placeCar();
+placeCar(projectToTrack(playerPosition), 0);
 drawMap();
 renderer.render(scene, camera);
 function animate() {

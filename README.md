@@ -24,6 +24,6 @@ StackBlitz installs the dependencies and starts the dev server automatically on 
 - **C:** cycle chase, high, and close camera
 - **Esc:** pause / resume
 
-Choose between GT3, GT4, and Cup cars before starting. Each car has its own top speed, acceleration, braking, grip, and livery. Start a free drive or race against three or six moving AI rivals; race position updates as you pass them. The game also includes three camera distances, engine audio, lap timing and a locally saved best lap, corner callouts, a track minimap, barriers, forest scenery, and a responsive HUD.
+Choose between GT3, GT4, and Cup cars before starting. Each car has its own top speed, acceleration, braking, tire grip, mass, and livery. Steering acts on the front tires and a simplified tire-force/yaw model moves the car through world space; the track no longer guides the car through corners. You have to steer, brake, and manage grip yourself, and leaving the asphalt reduces traction. Start a free drive or race against three or six moving AI rivals; race position updates as you pass them. The game also includes three camera distances, engine audio, lap timing and a locally saved best lap, corner callouts, a track minimap, barriers, forest scenery, and a responsive HUD.
 
 The circuit is an original 3D interpretation inspired by the Nordschleife and its named corners, not a survey-accurate track map. Handling is simulator-inspired but simplified for keyboard play; this is not a tire, suspension, or telemetry-accurate Assetto Corsa replacement.
