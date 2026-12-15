@@ -6,6 +6,7 @@ import { selectRivalEntries, updateStartGate } from './race-logic.js';
 import { dragEvents } from './drag-events.js';
 import { createDragRaceState, stepDragRace } from './drag-logic.js';
 import { parseDragRecords, recordDragTime } from './race-records.js';
+import { NOS_CAPACITY_SECONDS, NOS_KIT_COST, consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -42,6 +43,11 @@ const engineOutputElement = document.querySelector('#engine-output');
 const conditionElement = document.querySelector('#condition-label');
 const installEngineButton = document.querySelector('#install-engine-button');
 const repairButton = document.querySelector('#repair-button');
+const nosButton = document.querySelector('#nos-button');
+const nosGarageDetail = document.querySelector('#nos-garage-detail');
+const nosMeter = document.querySelector('#nos-meter');
+const nosFill = document.querySelector('#nos-fill');
+const nosStatus = document.querySelector('#nos-status');
 const raceSetup = document.querySelector('#race-setup');
 const marketPanel = document.querySelector('#market-panel');
 const marketList = document.querySelector('#market-list');
@@ -922,7 +928,7 @@ if (!garageState || !Array.isArray(garageState.cars) || !garageState.cars.some((
   garageState = {
     credits: 80000,
     activeCar: '911-gt3',
-    cars: [{ id: '911-gt3', condition: 100, engine: 'i6-3.0', induction: 'na' }]
+    cars: [{ id: '911-gt3', condition: 100, engine: 'i6-3.0', induction: 'na', nosInstalled: false, nosCharge: 0 }]
   };
 }
 garageState.cars = garageState.cars
@@ -934,6 +940,7 @@ garageState.cars = garageState.cars
       condition: THREE.MathUtils.clamp(Number.isFinite(condition) ? condition : 100, 1, 100),
       engine: engines[carState.engine] ? carState.engine : vehicles[carState.id].stockEngine,
       induction: inductions[carState.induction] ? carState.induction : vehicles[carState.id].stockInduction,
+      ...normalizeNos(carState.nosInstalled, carState.nosCharge),
       tune: normalizeTune(carState.tune, { ...defaultTune, ...vehicles[carState.id].factoryTune })
     };
   });
@@ -1102,6 +1109,9 @@ function refreshGarage() {
   repairButton.classList.toggle('hidden', activeGarageCar.condition >= 100);
   repairButton.textContent = `RESTORE TO 100% · €${repairCost(activeGarageCar).toLocaleString('en-US')}`;
   repairButton.disabled = repairCost(activeGarageCar) > garageState.credits;
+  nosWasActive = false;
+  nosSaveAccumulator = 0;
+  refreshNosControls();
   carLabel.textContent = vehicle.name;
   classLabel.textContent = vehicle.className;
   for (const spec of tuneSpecs) {
@@ -1231,6 +1241,8 @@ let audioContext;
 let oscillator;
 let gainNode;
 let soundEnabled = true;
+let nosWasActive = false;
+let nosSaveAccumulator = 0;
 
 function startEngineAudio() {
   if (!audioContext) {
@@ -1253,6 +1265,58 @@ function updateEngineAudio() {
   gainNode.gain.setTargetAtTime(active ? 0.014 : 0, audioContext.currentTime, 0.08);
 }
 
+function updateNosDisplay(active = false) {
+  const charge = activeGarageCar?.nosCharge ?? 0;
+  const installed = activeGarageCar?.nosInstalled === true;
+  nosFill.style.width = `${installed ? charge / NOS_CAPACITY_SECONDS * 100 : 0}%`;
+  nosStatus.textContent = !installed
+    ? 'NO KIT'
+    : active
+      ? 'ACTIVE'
+      : charge > 0
+        ? `${charge.toFixed(1)} SEC`
+        : 'EMPTY';
+  nosMeter.setAttribute('aria-valuenow', String(charge));
+  nosMeter.dataset.active = String(active);
+}
+
+function refreshNosControls() {
+  const installed = activeGarageCar.nosInstalled;
+  const cost = installed ? nosRefillCost(activeGarageCar.nosCharge) : NOS_KIT_COST;
+  nosButton.disabled = cost === 0 || cost > garageState.credits;
+  nosButton.textContent = !installed
+    ? `INSTALL NOS KIT · €${NOS_KIT_COST.toLocaleString('en-US')}`
+    : cost > 0
+      ? `REFILL NOS · €${cost.toLocaleString('en-US')}`
+      : `NOS READY · ${NOS_CAPACITY_SECONDS.toFixed(1)} SEC`;
+  nosGarageDetail.textContent = installed
+    ? `BOTTLE ${activeGarageCar.nosCharge.toFixed(1)} / ${NOS_CAPACITY_SECONDS.toFixed(1)} SEC · HOLD SHIFT TO DEPLOY`
+    : `OPTIONAL ${NOS_CAPACITY_SECONDS.toFixed(1)}-SECOND KIT · AVAILABLE FOR EVERY CAR`;
+  updateNosDisplay();
+}
+
+function applyNitrous(dt, throttle) {
+  const previousActive = nosWasActive;
+  const result = consumeNos(activeGarageCar, { dt, throttle, activated: keys.has('shift') });
+  activeGarageCar.nosCharge = result.nosCharge;
+  nosWasActive = result.active;
+  updateNosDisplay(result.active);
+
+  if (result.active && !previousActive) showToast('NOS ENGAGED · POWER BOOST');
+  if (previousActive && !result.active && result.nosCharge === 0) showToast('NOS EMPTY · REFILL IN GARAGE');
+  if (result.active) {
+    nosSaveAccumulator += dt;
+    if (nosSaveAccumulator >= 1) {
+      nosSaveAccumulator %= 1;
+      saveGarage();
+    }
+  } else {
+    if (previousActive) saveGarage();
+    nosSaveAccumulator = 0;
+  }
+  return result.active;
+}
+
 function clearDrivingKeys() {
   keys.clear();
   for (const { button } of activeTouchKeys.values()) button.classList.remove('pressed');
@@ -1273,8 +1337,8 @@ function togglePause() {
 
 function cycleCamera() {
   if (!lapStarted || paused || raceFinished) return;
-  cameraMode = (cameraMode + 1) % 3;
-  showToast(['CHASE CAM', 'HIGH CAM', 'CLOSE CAM'][cameraMode]);
+  cameraMode = (cameraMode + 1) % 4;
+  showToast(['CHASE CAM', 'HIGH CAM', 'CLOSE CAM', 'HOOD CAM'][cameraMode]);
 }
 
 function formatTime(seconds) {
@@ -1343,6 +1407,7 @@ function finishRace(lapTime) {
 function updateDragRace(dt) {
   const throttle = keys.has('w') || keys.has('arrowup') ? 1 : 0;
   const braking = keys.has('s') || keys.has('arrowdown') || keys.has(' ');
+  const nosActive = applyNitrous(dt, throttle);
   const induction = inductions[activeGarageCar.induction];
   engineBoost = induction.lag
     ? THREE.MathUtils.damp(engineBoost, throttle > 0 ? 1 : 0, 1 / induction.lag, dt)
@@ -1353,7 +1418,7 @@ function updateDragRace(dt) {
     dt,
     throttle,
     braking,
-    acceleration: vehicle.acceleration * powerDelivery,
+    acceleration: vehicle.acceleration * powerDelivery * (nosActive ? 1.45 : 1),
     brakePower: vehicle.braking * 1.55,
     maxSpeed: vehicle.maxSpeed
   });
@@ -1397,7 +1462,8 @@ function updateDragRace(dt) {
 
   if (dragRaceState.started) {
     const engineHeat = Math.max(0, vehicle.power - 300) * 0.07 + activeGarageCar.tune.boost * 0.8;
-    const targetTemperature = 75 + engineHeat * (1 - activeGarageCar.tune.cooling / 130) - speed * 0.08;
+    const targetTemperature = 75 + engineHeat * (1 - activeGarageCar.tune.cooling / 130) +
+      (nosActive ? 15 : 0) - speed * 0.08;
     engineTemperature = THREE.MathUtils.damp(engineTemperature, targetTemperature, 0.45 + activeGarageCar.tune.cooling / 100 * 0.9, dt);
     if (engineTemperature > 120) applyDamage((engineTemperature - 120) * 0.00035 * dt);
     if (audioContext && oscillator && gainNode && !raceFinished) {
@@ -1550,15 +1616,31 @@ function updateCamera(dt, point) {
     return;
   }
   if (activeRaceMode === 'drag') {
-    const targetDistance = cameraMode === 0 ? 13 : cameraMode === 1 ? 21 : 8;
-    const height = cameraMode === 0 ? 4.8 : cameraMode === 1 ? 8.2 : 2.8;
+    const speedFraction = Math.min(1, Math.abs(speed) / vehicle.maxSpeed);
+    const forward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+    if (cameraMode === 3) {
+      const hoodPosition = new THREE.Vector3(
+        car.position.x + forward.x * 1.35,
+        car.position.y + 1.35,
+        car.position.z + forward.z * 1.35
+      );
+      camera.position.lerp(hoodPosition, 1 - Math.exp(-dt * 10));
+      camera.lookAt(
+        car.position.x + forward.x * 36,
+        car.position.y + 1.1,
+        car.position.z + forward.z * 36
+      );
+      return;
+    }
+    const targetDistance = (cameraMode === 0 ? 9.5 : cameraMode === 1 ? 16.5 : 6) + speedFraction * 0.8;
+    const height = cameraMode === 0 ? 4.5 : cameraMode === 1 ? 7.8 : 2.5;
     const desired = new THREE.Vector3(
       car.position.x,
       car.position.y + height,
       car.position.z - targetDistance
     );
-    camera.position.lerp(desired, 1 - Math.exp(-dt * 3));
-    camera.lookAt(car.position.x, car.position.y + 0.9, car.position.z + (cameraMode === 2 ? 14 : 25));
+    camera.position.lerp(desired, 1 - Math.exp(-dt * (5.5 + speedFraction * 2.5)));
+    camera.lookAt(car.position.x, car.position.y + 0.9, car.position.z + (cameraMode === 2 ? 12 : 22));
     return;
   }
   const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
@@ -1567,14 +1649,29 @@ function updateCamera(dt, point) {
     Math.sin(grade),
     Math.cos(heading) * Math.cos(grade)
   );
-  const targetDistance = cameraMode === 0 ? 11 : cameraMode === 1 ? 17 : 7;
-  const height = cameraMode === 0 ? 5.2 : cameraMode === 1 ? 8.5 : 2.7;
+  const speedFraction = Math.min(1, Math.abs(speed) / vehicle.maxSpeed);
+  if (cameraMode === 3) {
+    const hoodPosition = new THREE.Vector3(
+      car.position.x + forward.x * 1.5,
+      car.position.y + 1.35 + forward.y,
+      car.position.z + forward.z * 1.5
+    );
+    camera.position.lerp(hoodPosition, 1 - Math.exp(-dt * 10));
+    camera.lookAt(
+      car.position.x + forward.x * 36,
+      car.position.y + 1.1 + forward.y * 36,
+      car.position.z + forward.z * 36
+    );
+    return;
+  }
+  const targetDistance = (cameraMode === 0 ? 9.5 : cameraMode === 1 ? 15 : 5.8) + speedFraction * 0.9;
+  const height = cameraMode === 0 ? 4.8 : cameraMode === 1 ? 7.8 : 2.4;
   const desired = new THREE.Vector3(
     car.position.x - forward.x * targetDistance,
     car.position.y + height,
     car.position.z - forward.z * targetDistance
   );
-  camera.position.lerp(desired, 1 - Math.exp(-dt * 3));
+  camera.position.lerp(desired, 1 - Math.exp(-dt * (5.5 + speedFraction * 2.5)));
   const lookAhead = cameraMode === 2 ? 10 : 14;
   camera.lookAt(
     car.position.x + forward.x * lookAhead,
@@ -1612,6 +1709,7 @@ function update(dt) {
     const throttle = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
     const steeringInput = (keys.has('a') || keys.has('arrowright') ? 1 : 0) - (keys.has('d') || keys.has('arrowleft') ? 1 : 0);
     const braking = keys.has(' ');
+    const nosActive = applyNitrous(dt, throttle);
     steer = THREE.MathUtils.damp(steer, steeringInput, 5.5, dt);
 
     const normalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
@@ -1626,7 +1724,8 @@ function update(dt) {
       : throttle > 0 ? 1 : 0;
     const powerDelivery = induction.lag ? 0.62 + engineBoost * 0.38 : 1;
     const engineHeat = Math.max(0, vehicle.power - 300) * 0.07 + activeGarageCar.tune.boost * 0.8;
-    const targetEngineTemperature = 75 + engineHeat * (1 - activeGarageCar.tune.cooling / 130) - speedMagnitude * 0.08;
+    const targetEngineTemperature = 75 + engineHeat * (1 - activeGarageCar.tune.cooling / 130) +
+      (nosActive ? 15 : 0) - speedMagnitude * 0.08;
     engineTemperature = THREE.MathUtils.damp(
       engineTemperature,
       targetEngineTemperature,
@@ -1641,7 +1740,8 @@ function update(dt) {
       speed = Math.sign(speed) * Math.max(0, speedMagnitude - vehicle.braking * dt);
     } else if (throttle !== 0) {
       const reverseFactor = speed < 0 ? 0.52 : 1;
-      speed += throttle * vehicle.acceleration * reverseFactor * powerDelivery * dt;
+      speed += throttle * vehicle.acceleration * reverseFactor * powerDelivery *
+        (nosActive ? 1.45 : 1) * dt;
     }
     const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
     speed += -9.81 * Math.sin(grade) * (speed < 0 ? -1 : 1) * dt;
@@ -1658,7 +1758,7 @@ function update(dt) {
       const frontAxle = 1.18;
       const rearAxle = 1.52;
       const yawInertia = vehicle.mass * 2.55;
-      const brakingDemand = braking ? 0.72 : throttle < 0 && speedBeforeUpdate > 8 ? 0.48 : 0;
+      const brakingDemand = braking ? 0.88 : throttle < 0 && speedBeforeUpdate > 8 ? 0.48 : 0;
       const bankAngle = point.bankAngle;
       const bankedLoad = 9.81 * Math.cos(bankAngle) + Math.abs(speed * yawRate) * Math.sin(Math.abs(bankAngle));
       const tireForceLimit = vehicle.mass * bankedLoad * vehicle.maxLateralG * surfaceGrip * Math.sqrt(1 - brakingDemand ** 2);
@@ -1672,7 +1772,12 @@ function update(dt) {
       const rearSlip = -Math.atan2(lateralVelocity - rearAxle * yawRate, forwardSpeed);
       const frontForce = THREE.MathUtils.clamp(frontSlip * corneringStiffness, -frontForceLimit, frontForceLimit);
       const differentialGrip = 0.88 + activeGarageCar.tune.diffLock * 0.002;
-      const rearForce = THREE.MathUtils.clamp(rearSlip * corneringStiffness, -rearForceLimit * differentialGrip, rearForceLimit * differentialGrip);
+      const handbrakeGrip = braking ? 0.35 : 1;
+      const rearForce = THREE.MathUtils.clamp(
+        rearSlip * corneringStiffness,
+        -rearForceLimit * differentialGrip * handbrakeGrip,
+        rearForceLimit * differentialGrip * handbrakeGrip
+      );
       const bankGravity = Math.sign(point.curvature) * 9.81 * Math.sin(Math.abs(bankAngle));
       lateralAcceleration = (frontForce * Math.cos(steeringAngle) + rearForce) / vehicle.mass - speed * yawRate + bankGravity;
       const yawAcceleration = (frontAxle * frontForce * Math.cos(steeringAngle) - rearAxle * rearForce) / yawInertia;
@@ -1840,6 +1945,17 @@ installEngineButton.addEventListener('click', () => {
   showToast(`${engines[activeGarageCar.engine].name} INSTALLED`);
 });
 
+nosButton.addEventListener('click', () => {
+  const installing = !activeGarageCar.nosInstalled;
+  const cost = installing ? NOS_KIT_COST : nosRefillCost(activeGarageCar.nosCharge);
+  if (cost === 0 || cost > garageState.credits) return;
+  garageState.credits -= cost;
+  activeGarageCar.nosInstalled = true;
+  activeGarageCar.nosCharge = NOS_CAPACITY_SECONDS;
+  refreshGarage();
+  showToast(installing ? 'NOS KIT INSTALLED · READY TO DEPLOY' : 'NOS BOTTLE REFILLED');
+});
+
 repairButton.addEventListener('click', () => {
   const cost = repairCost(activeGarageCar);
   if (cost > garageState.credits) {
@@ -1866,6 +1982,8 @@ marketList.addEventListener('click', (event) => {
     condition: listing.condition,
     engine: definition.stockEngine,
     induction: definition.stockInduction,
+    nosInstalled: false,
+    nosCharge: 0,
     tune: normalizeTune(undefined, { ...defaultTune, ...definition.factoryTune })
   };
   garageState.cars.push(newCar);
@@ -2018,6 +2136,7 @@ window.addEventListener('keydown', (event) => {
 });
 window.addEventListener('keyup', (event) => keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur', clearDrivingKeys);
+window.addEventListener('pagehide', saveGarage);
 let garagePointerId = null;
 let lastGaragePointerX = 0;
 window.addEventListener('pointerdown', (event) => {

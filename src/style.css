@@ -178,3 +178,11 @@ button:disabled{opacity:.48;cursor:not-allowed}
   .drag-race .steering-pad{display:none}
   .drag-race .touch-controls{justify-content:flex-end}
 }
+.nos-meter{display:grid;grid-template-columns:22px minmax(28px,1fr) 42px;align-items:center;gap:5px;margin-top:9px;color:rgba(255,255,255,.55);font:7px 'DM Mono',monospace;letter-spacing:.08em}
+.nos-meter>i{height:4px;background:rgba(255,255,255,.17);overflow:hidden}
+.nos-meter>i>b{display:block;width:0;height:100%;background:#75e8ff;box-shadow:0 0 7px rgba(117,232,255,.8);transition:width .12s linear}
+.nos-meter strong{color:rgba(255,255,255,.74);font:7px 'DM Mono',monospace;text-align:right;white-space:nowrap}
+.nos-meter[data-active="true"]>i>b{background:var(--acid);box-shadow:0 0 9px var(--acid)}
+.nos-meter[data-active="true"] strong{color:var(--acid)}
+.nos-garage-detail{max-width:440px;margin:6px 0;color:rgba(255,255,255,.54);font:8px/1.6 'DM Mono',monospace;letter-spacing:.06em}
+.touch-actions .nos-touch-control{color:#75e8ff;border-color:rgba(117,232,255,.65)}
