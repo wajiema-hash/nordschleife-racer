@@ -7,12 +7,18 @@ const engineOptions = new Set([
   'v8-5.0', 'v8-6.2', 'v12-6.0', 'vr6-3.2', 'vr8-4.0'
 ]);
 
-test('expanded roster includes the requested race classes', () => {
-  const classes = new Set(Object.values(vehicles).map(({ className }) => className));
-  for (const className of ['GTE', 'GT3', 'GT4', 'HYPERCAR', 'SUPERCAR', 'SPORTS CAR', 'RALLY', 'LMGT3', 'LMP2']) {
-    assert.ok(classes.has(className), `missing ${className}`);
+test('roster has 5 cars in every class while preserving GT3 and GT4 counts', () => {
+  const counts = Object.values(vehicles).reduce((result, { className }) => {
+    result[className] = (result[className] ?? 0) + 1;
+    return result;
+  }, {});
+  assert.equal(Object.keys(vehicles).length, 57);
+  assert.equal(counts.GT3, 7);
+  assert.equal(counts.GT4, 5);
+  assert.equal(Object.keys(counts).length, 11);
+  for (const [className, count] of Object.entries(counts)) {
+    assert.ok(count >= 5, `${className} has only ${count} cars`);
   }
-  assert.ok(Object.keys(vehicles).length >= 25);
 });
 
 test('each car has its own model, compatible stock powertrain, price, and factory setup', () => {
