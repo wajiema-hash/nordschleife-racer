@@ -8,7 +8,7 @@ import { createDragRaceState, stepDragRace } from './drag-logic.js';
 import { parseDragRecords, recordDragTime } from './race-records.js';
 import { NOS_CAPACITY_SECONDS, NOS_KIT_COST, consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
 import { createTransmission, gearSpeedLimit, gearboxTypes } from './transmission.js';
-import { calculateSteeringAngle } from './handling.js';
+import { calculateSteeringAngle, calculateSurfaceGrip } from './handling.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -1755,7 +1755,6 @@ function placeCar(point, dt) {
     steeringLock: vehicle.steeringLock,
     speed: Math.abs(speed),
     maxLateralG: vehicle.maxLateralG,
-    surfaceGrip: Math.abs(lateralOffset) < 9.25 ? 1 : 0.24,
     direction: speed < 0 ? -1 : 1,
     toe: activeGarageCar.tune.toe
   });
@@ -1878,8 +1877,8 @@ function update(dt) {
 
     const normalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
     const sideOffset = ((playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z) / normalLength;
+    const surfaceGrip = calculateSurfaceGrip(sideOffset);
     const onRoad = Math.abs(sideOffset) < 9.25;
-    const surfaceGrip = onRoad ? 1 : 0.24;
     const speedBeforeUpdate = speed;
     const speedMagnitude = Math.abs(speed);
     const induction = inductions[activeGarageCar.induction];
@@ -1931,7 +1930,6 @@ function update(dt) {
       steeringLock: vehicle.steeringLock,
       speed: forwardSpeed,
       maxLateralG: vehicle.maxLateralG,
-      surfaceGrip,
       direction,
       toe: activeGarageCar.tune.toe
     });
@@ -1948,7 +1946,7 @@ function update(dt) {
         (1 + activeGarageCar.tune.frontDownforce * aeroSpeed * 0.001);
       const rearForceLimit = tireForceLimit * (1 - vehicle.frontWeight) * (1 - vehicle.aeroBalance * 0.55) *
         (1 + activeGarageCar.tune.rearDownforce * aeroSpeed * 0.001);
-      const corneringStiffness = tireForceLimit / 0.18;
+      const corneringStiffness = tireForceLimit / 0.12;
       const frontSlip = steeringAngle - Math.atan2(lateralVelocity + frontAxle * yawRate, forwardSpeed);
       const rearSlip = -Math.atan2(lateralVelocity - rearAxle * yawRate, forwardSpeed);
       const frontForce = THREE.MathUtils.clamp(frontSlip * corneringStiffness, -frontForceLimit, frontForceLimit);
@@ -1965,7 +1963,7 @@ function update(dt) {
       lateralVelocity = THREE.MathUtils.clamp(lateralVelocity + lateralAcceleration * dt, -30, 30);
       yawRate += yawAcceleration * dt;
       yawRate *= Math.exp(-dt * (0.22 + forwardSpeed * 0.008) * (0.65 + activeGarageCar.tune.damper / 100 * 0.7));
-      const yawLimit = vehicle.maxLateralG * 9.81 / forwardSpeed;
+      const yawLimit = vehicle.maxLateralG * 9.81 * surfaceGrip / forwardSpeed;
       yawRate = THREE.MathUtils.clamp(yawRate, -yawLimit, yawLimit);
     } else {
       lateralAcceleration = -lateralVelocity * 5;
