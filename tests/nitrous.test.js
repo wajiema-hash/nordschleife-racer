@@ -36,3 +36,16 @@ test('NOS refill pricing decreases with remaining charge', () => {
   assert.equal(nosRefillCost(3), 300);
   assert.equal(nosRefillCost(NOS_CAPACITY_SECONDS), 0);
 });
+
+test('larger nitrous kits use their own bottle capacity and refill fraction', () => {
+  const capacitySeconds = 10;
+  assert.deepEqual(normalizeNos(true, 12, capacitySeconds), {
+    nosInstalled: true,
+    nosCharge: capacitySeconds
+  });
+  assert.equal(nosRefillCost(5, capacitySeconds), 300);
+  assert.deepEqual(consumeNos(
+    { nosInstalled: true, nosCharge: capacitySeconds },
+    { dt: 2, throttle: 1, activated: true, capacitySeconds }
+  ), { active: true, nosCharge: 8 });
+});

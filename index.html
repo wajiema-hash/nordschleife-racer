@@ -107,29 +107,19 @@
             <p class="drag-event-detail hidden" id="drag-event-detail"></p>
             <div class="garage-controls engine-controls">
               <label>ENGINE
-                <select id="engine-select">
-                  <option value="i4-2.0">2.0L Inline-4</option>
-                  <option value="i4-2.5">2.5L Inline-4</option>
-                  <option value="i6-3.0">3.0L Inline-6</option>
-                  <option value="i6-4.0">4.0L Inline-6</option>
-                  <option value="v8-5.0">5.0L V8</option>
-                  <option value="v8-6.2">6.2L V8</option>
-                  <option value="v12-6.0">6.0L V12</option>
-                  <option value="vr6-3.2">3.2L VR6</option>
-                  <option value="vr8-4.0">4.0L VR8</option>
-                </select>
+                <select id="engine-select"></select>
               </label>
-              <label>INDUCTION
-                <select id="induction-select">
-                  <option value="na">Naturally aspirated</option>
-                  <option value="turbo">Turbocharged</option>
-                  <option value="supercharger">Supercharged</option>
-                </select>
+              <label>INDUCTION / BOOSTER
+                <select id="induction-select"></select>
               </label>
             </div>
             <div class="tune-readout"><span id="engine-output">ENGINE OUTPUT</span><span id="condition-label">CONDITION 100%</span></div>
+            <p class="nos-garage-detail" id="engine-limit-detail" aria-live="polite"></p>
             <button type="button" class="install-button" id="install-engine-button">INSTALL ENGINE</button>
             <button type="button" class="repair-button hidden" id="repair-button">REPAIR CAR</button>
+            <label class="garage-select-label">NITROUS SYSTEM
+              <select id="nos-kit-select"></select>
+            </label>
             <p class="nos-garage-detail" id="nos-garage-detail"></p>
             <button type="button" class="install-button" id="nos-button">INSTALL NOS KIT</button>
             <section class="tuning-panel" aria-label="Vehicle tuning">
