@@ -8,7 +8,7 @@ import { createDragRaceState, stepDragRace } from './drag-logic.js';
 import { parseDragRecords, recordDragTime } from './race-records.js';
 import { NOS_CAPACITY_SECONDS, NOS_KIT_COST, consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
 import { createTransmission, gearSpeedLimit, gearboxTypes } from './transmission.js';
-import { calculateSteeringAngle, calculateSurfaceGrip } from './handling.js';
+import { calculateRearAxleForces, calculateSteeringAngle, calculateSurfaceGrip } from './handling.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -917,6 +917,9 @@ function createTuningControls() {
     label.className = 'tune-control';
     const heading = document.createElement('span');
     heading.textContent = spec.label;
+    if (spec.key === 'diffLock') {
+      heading.title = '0% is open: independent wheel speeds, drive limited by the lower-grip tire. 100% is locked: wheel-speed coupling, more drive sharing, and added tire scrub.';
+    }
     const output = document.createElement('output');
     output.dataset.tuneOutput = spec.key;
     const input = document.createElement('input');
@@ -926,6 +929,10 @@ function createTuningControls() {
     input.step = String(spec.step);
     input.dataset.tuneInput = spec.key;
     input.setAttribute('aria-label', spec.label);
+    if (spec.key === 'diffLock') {
+      input.title = heading.title;
+      input.setAttribute('aria-description', heading.title);
+    }
     label.append(heading, output, input);
     groups.get(spec.group).append(label);
   }
@@ -1899,6 +1906,7 @@ function update(dt) {
     const aeroDrag = (activeGarageCar.tune.frontDownforce + activeGarageCar.tune.rearDownforce) * 0.00025 +
       Math.max(0, activeGarageCar.tune.wingAngle) * 0.001;
     const drag = 0.12 + speedMagnitude * speedMagnitude * vehicle.acceleration / (vehicle.maxSpeed * vehicle.maxSpeed) * (1 + aeroDrag) * (onRoad ? 1 : 3.5);
+    let driveDemand = 0;
     if (throttle !== 0 && speed !== 0 && Math.sign(throttle) !== Math.sign(speed)) {
       speed = Math.sign(speed) * Math.max(0, speedMagnitude - vehicle.braking * dt);
     } else if (throttle !== 0) {
@@ -1909,6 +1917,8 @@ function update(dt) {
       const gearMultiplier = gearbox.type === 'cvt'
         ? gearRatio / 2.8 * 1.12
         : gearRatio / transmission.ratios[0];
+      driveDemand = Math.abs(throttle) * vehicle.mass * vehicle.acceleration * reverseFactor *
+        powerDelivery * gearMultiplier * (nosActive ? 1.45 : 1);
       speed += throttle * vehicle.acceleration * reverseFactor * powerDelivery *
         gearMultiplier * (nosActive ? 1.45 : 1) * dt;
     }
@@ -1948,18 +1958,31 @@ function update(dt) {
         (1 + activeGarageCar.tune.rearDownforce * aeroSpeed * 0.001);
       const corneringStiffness = tireForceLimit / 0.12;
       const frontSlip = steeringAngle - Math.atan2(lateralVelocity + frontAxle * yawRate, forwardSpeed);
-      const rearSlip = -Math.atan2(lateralVelocity - rearAxle * yawRate, forwardSpeed);
       const frontForce = THREE.MathUtils.clamp(frontSlip * corneringStiffness, -frontForceLimit, frontForceLimit);
-      const differentialGrip = 0.88 + activeGarageCar.tune.diffLock * 0.002;
-      const handbrakeGrip = braking ? 0.35 : 1;
-      const rearForce = THREE.MathUtils.clamp(
-        rearSlip * corneringStiffness,
-        -rearForceLimit * differentialGrip * handbrakeGrip,
-        rearForceLimit * differentialGrip * handbrakeGrip
-      );
+      const carProfile = modelProfiles[vehicles[activeGarageCar.id].model] ?? modelProfiles['911'];
+      const rearAxleForces = calculateRearAxleForces({
+        lateralVelocity,
+        forwardSpeed,
+        yawRate,
+        rearAxle,
+        trackWidth: carProfile.track * 1.45 / 1.08,
+        rearForceLimit,
+        corneringStiffness,
+        diffLock: activeGarageCar.tune.diffLock,
+        driveDemand,
+        handbrakeGrip: braking ? 0.35 : 1
+      });
+      if (driveDemand > 0) {
+        const deliveredDriveForce = Math.max(0, rearAxleForces.longitudinalForce);
+        const lostDriveForce = Math.max(0, driveDemand - deliveredDriveForce);
+        speed -= Math.sign(throttle) * lostDriveForce / vehicle.mass * dt;
+        longitudinalAcceleration = (speed - speedBeforeUpdate) / dt;
+      }
       const bankGravity = Math.sign(point.curvature) * 9.81 * Math.sin(Math.abs(bankAngle));
-      lateralAcceleration = (frontForce * Math.cos(steeringAngle) + rearForce) / vehicle.mass - speed * yawRate + bankGravity;
-      const yawAcceleration = (frontAxle * frontForce * Math.cos(steeringAngle) - rearAxle * rearForce) / yawInertia;
+      lateralAcceleration = (frontForce * Math.cos(steeringAngle) + rearAxleForces.lateralForce) / vehicle.mass -
+        speed * yawRate + bankGravity;
+      const yawAcceleration = (frontAxle * frontForce * Math.cos(steeringAngle) -
+        rearAxle * rearAxleForces.lateralForce + rearAxleForces.differentialYawMoment) / yawInertia;
       lateralVelocity = THREE.MathUtils.clamp(lateralVelocity + lateralAcceleration * dt, -30, 30);
       yawRate += yawAcceleration * dt;
       yawRate *= Math.exp(-dt * (0.22 + forwardSpeed * 0.008) * (0.65 + activeGarageCar.tune.damper / 100 * 0.7));
