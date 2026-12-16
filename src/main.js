@@ -18,6 +18,7 @@ import { parseDragRecords, recordDragTime } from './race-records.js';
 import { consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
 import { createTransmission, gearSpeedLimit, gearboxTypes } from './transmission.js';
 import { accumulateFixedSteps } from './simulation-clock.js';
+import { DEFAULT_GAME_SETTINGS, normalizeGameSettings } from './game-settings.js';
 import {
   calculateAxleForces,
   calculateDrivetrainSplit,
@@ -26,10 +27,11 @@ import {
   calculateSurfaceGrip
 } from './handling.js';
 
-const canvas = document.querySelector('#game');
+let canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
 const mapContext = mapCanvas.getContext('2d');
 const speedElement = document.querySelector('#speed');
+const speedUnitElement = document.querySelector('.speed-unit');
 const speedFill = document.querySelector('#speed-fill');
 const carLabel = document.querySelector('#car-label');
 const classLabel = document.querySelector('#class-label');
@@ -95,6 +97,8 @@ const finishScreen = document.querySelector('#finish-screen');
 const finishTitle = document.querySelector('#finish-title');
 const finishDetail = document.querySelector('#finish-detail');
 const toast = document.querySelector('#toast');
+const settingsDialog = document.querySelector('#settings-dialog');
+const settingsGraphicsStatus = document.querySelector('#settings-graphics-status');
 
 function readLocalStorage(key) {
   try {
@@ -116,33 +120,108 @@ function writeLocalStorage(key, value, failureMessage) {
   }
 }
 
+function loadGameSettings() {
+  const saved = readLocalStorage('nordschleife-settings');
+  if (!saved) return normalizeGameSettings(DEFAULT_GAME_SETTINGS);
+  try {
+    return normalizeGameSettings(JSON.parse(saved));
+  } catch (error) {
+    console.warn('Saved game settings could not be read; using defaults.', error);
+    return normalizeGameSettings(DEFAULT_GAME_SETTINGS);
+  }
+}
+
+let gameSettings = loadGameSettings();
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9baea9);
 scene.fog = new THREE.FogExp2(0x9baea9, 0.00155);
 
-const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 2000);
+const camera = new THREE.PerspectiveCamera(gameSettings.cameraFov, innerWidth / innerHeight, 0.1, 2000);
 camera.position.set(0, 9, 21);
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.4));
-renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+function pixelRatioFor(renderer) {
+  const displayRatio = Math.min(window.devicePixelRatio || 1, 2);
+  const maximumEdge = Math.min(renderer.capabilities.maxTextureSize, 8192);
+  const hardwareLimit = maximumEdge / Math.max(innerWidth, innerHeight);
+  return Math.min(displayRatio * gameSettings.renderScale, 4, Math.max(0.25, hardwareLimit));
+}
+
+function createRenderer(targetCanvas) {
+  const nextRenderer = new THREE.WebGLRenderer({
+    canvas: targetCanvas,
+    antialias: gameSettings.antialias,
+    powerPreference: 'high-performance'
+  });
+  nextRenderer.setPixelRatio(pixelRatioFor(nextRenderer));
+  nextRenderer.setSize(innerWidth, innerHeight);
+  nextRenderer.shadowMap.enabled = gameSettings.shadows !== 'off';
+  nextRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  nextRenderer.outputColorSpace = THREE.SRGBColorSpace;
+  nextRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+  nextRenderer.toneMappingExposure = 1.05;
+  return nextRenderer;
+}
+
+let renderer = createRenderer(canvas);
 
 scene.add(new THREE.HemisphereLight(0xe4f1ed, 0x263823, 2.0));
 const sun = new THREE.DirectionalLight(0xffefd4, 3.2);
 sun.position.set(-120, 180, 90);
-sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
+sun.castShadow = gameSettings.shadows !== 'off';
+function shadowMapSize(quality) {
+  return quality === 'ultra' ? 2048 : quality === 'low' ? 512 : 1024;
+}
+sun.shadow.mapSize.set(shadowMapSize(gameSettings.shadows), shadowMapSize(gameSettings.shadows));
 sun.shadow.camera.left = -260;
 sun.shadow.camera.right = 260;
 sun.shadow.camera.top = 260;
 sun.shadow.camera.bottom = -260;
 sun.shadow.bias = -0.00015;
 scene.add(sun);
+
+function updateShadowSettings() {
+  const enabled = gameSettings.shadows !== 'off';
+  renderer.shadowMap.enabled = enabled;
+  sun.castShadow = enabled;
+  const resolution = shadowMapSize(gameSettings.shadows);
+  if (sun.shadow.mapSize.x !== resolution || sun.shadow.mapSize.y !== resolution) {
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+    sun.shadow.mapSize.set(resolution, resolution);
+  }
+}
+
+function recreateRenderer() {
+  const replacementCanvas = document.createElement('canvas');
+  replacementCanvas.id = 'game';
+  const replacementRenderer = createRenderer(replacementCanvas);
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null;
+  canvas.replaceWith(replacementCanvas);
+  const previousRenderer = renderer;
+  canvas = replacementCanvas;
+  renderer = replacementRenderer;
+  previousRenderer.dispose();
+}
+
+function applyGraphicsSettings(previousAntialias) {
+  if (previousAntialias !== gameSettings.antialias) recreateRenderer();
+  else {
+    renderer.setPixelRatio(pixelRatioFor(renderer));
+    renderer.setSize(innerWidth, innerHeight);
+  }
+  updateShadowSettings();
+  camera.fov = gameSettings.cameraFov;
+  camera.updateProjectionMatrix();
+  updateGraphicsStatus();
+}
+
+function updateGraphicsStatus() {
+  const ratio = renderer.getPixelRatio();
+  const msaa = renderer.getContext().getContextAttributes()?.antialias;
+  settingsGraphicsStatus.textContent = `Rendering at ${Math.round(ratio * 100)}% · ${Math.round(innerWidth * ratio)}×${Math.round(innerHeight * ratio)} · MSAA ${msaa ? 'ON' : 'OFF'}. Browser upscaling is bilinear; resolution is GPU-capped (up to 8K). Frame pacing is browser/display-managed.`;
+}
 
 const storedTrackId = readLocalStorage('nordschleife-track');
 const selectedTrackId = tracks[storedTrackId] ? storedTrackId : 'nordschleife';
@@ -1515,7 +1594,7 @@ const clock = new THREE.Clock();
 let audioContext;
 let oscillator;
 let gainNode;
-let soundEnabled = true;
+let soundEnabled = gameSettings.soundEnabled;
 let nosWasActive = false;
 let nosSaveAccumulator = 0;
 
@@ -1535,7 +1614,7 @@ function startEngineAudio() {
       oscillator = audioContext.createOscillator();
       gainNode = audioContext.createGain();
       oscillator.type = 'sawtooth';
-      gainNode.gain.value = 0.018;
+      gainNode.gain.value = 0.018 * gameSettings.engineVolume;
       oscillator.connect(gainNode);
       gainNode.connect(audioContext.destination);
       oscillator.start();
@@ -1560,7 +1639,70 @@ function startEngineAudio() {
 function updateEngineAudio() {
   if (!gainNode || !audioContext) return;
   const active = soundEnabled && lapStarted && !paused && !raceFinished;
-  gainNode.gain.setTargetAtTime(active ? 0.014 : 0, audioContext.currentTime, 0.08);
+  gainNode.gain.setTargetAtTime(active ? 0.014 * gameSettings.engineVolume : 0, audioContext.currentTime, 0.08);
+}
+
+const qualityPresets = {
+  performance: { renderScale: 0.67, antialias: false, shadows: 'off' },
+  balanced: { renderScale: 0.75, antialias: true, shadows: 'low' },
+  high: { renderScale: 1, antialias: true, shadows: 'high' },
+  ultra: { renderScale: 1.5, antialias: true, shadows: 'ultra' }
+};
+
+function syncSettingsControls() {
+  document.querySelector('#settings-quality').value = gameSettings.quality;
+  document.querySelector('#settings-render-scale').value = String(gameSettings.renderScale);
+  document.querySelector('#settings-antialias').value = gameSettings.antialias ? 'on' : 'off';
+  document.querySelector('#settings-shadows').value = gameSettings.shadows;
+  document.querySelector('#settings-volume').value = String(Math.round(gameSettings.engineVolume * 100));
+  document.querySelector('#settings-volume-output').value = `${Math.round(gameSettings.engineVolume * 100)}%`;
+  document.querySelector('#settings-units').value = gameSettings.speedUnits;
+  document.querySelector('#settings-steering').value = String(gameSettings.steeringSensitivity);
+  document.querySelector('#settings-fov').value = String(gameSettings.cameraFov);
+  document.querySelector('#settings-hud-scale').value = String(gameSettings.hudScale);
+  document.documentElement.style.setProperty('--hud-scale', String(gameSettings.hudScale));
+  speedUnitElement.textContent = gameSettings.speedUnits === 'kmh' ? 'KM/H' : 'MPH';
+  document.querySelector('#sound-toggle').innerHTML = `♫ <span>SOUND ${soundEnabled ? 'ON' : 'OFF'}</span>`;
+}
+
+function saveGameSettings() {
+  writeLocalStorage('nordschleife-settings', JSON.stringify(gameSettings), 'SETTINGS COULD NOT BE SAVED');
+}
+
+function commitGameSettings(nextSettings) {
+  const previousSettings = gameSettings;
+  gameSettings = normalizeGameSettings(nextSettings);
+  const graphicsChanged = previousSettings.renderScale !== gameSettings.renderScale ||
+    previousSettings.antialias !== gameSettings.antialias ||
+    previousSettings.shadows !== gameSettings.shadows ||
+    previousSettings.cameraFov !== gameSettings.cameraFov;
+  try {
+    if (graphicsChanged) applyGraphicsSettings(previousSettings.antialias);
+    soundEnabled = gameSettings.soundEnabled;
+    syncSettingsControls();
+    saveGameSettings();
+    updateEngineAudio();
+  } catch (error) {
+    console.error('Game settings could not be applied.', error);
+    gameSettings = previousSettings;
+    soundEnabled = previousSettings.soundEnabled;
+    syncSettingsControls();
+    showToast('SETTINGS COULD NOT BE APPLIED');
+  }
+}
+
+function readSettingsControls(changedControlId) {
+  const updated = { ...gameSettings };
+  updated.renderScale = Number(document.querySelector('#settings-render-scale').value);
+  updated.antialias = document.querySelector('#settings-antialias').value === 'on';
+  updated.shadows = document.querySelector('#settings-shadows').value;
+  updated.engineVolume = Number(document.querySelector('#settings-volume').value) / 100;
+  updated.speedUnits = document.querySelector('#settings-units').value;
+  updated.steeringSensitivity = Number(document.querySelector('#settings-steering').value);
+  updated.cameraFov = Number(document.querySelector('#settings-fov').value);
+  updated.hudScale = Number(document.querySelector('#settings-hud-scale').value);
+  if (['settings-render-scale', 'settings-antialias', 'settings-shadows'].includes(changedControlId)) updated.quality = 'custom';
+  commitGameSettings(updated);
 }
 
 function selectedNosKit(carState = activeGarageCar) {
@@ -1832,7 +1974,7 @@ function updateDragRace(dt) {
     if (audioContext && oscillator && gainNode && !raceFinished) {
       const rpm = 850 + Math.min(6400, speed / vehicle.maxSpeed * 6400 + throttle * 450);
       oscillator.frequency.setTargetAtTime(34 + rpm / 42, audioContext.currentTime, 0.08);
-      gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + rpm * 0.0000014 : 0, audioContext.currentTime, 0.08);
+      gainNode.gain.setTargetAtTime(soundEnabled ? (0.012 + rpm * 0.0000014) * gameSettings.engineVolume : 0, audioContext.currentTime, 0.08);
     }
   }
   if (dragRaceState.finished && !raceFinished) finishRace(elapsed);
@@ -2078,7 +2220,7 @@ function update(dt) {
       (playerPosition.z - startPoint.point.z) * startPoint.tangent.z
     ) / startGateTangentLength;
     const throttle = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
-    const steeringInput = (keys.has('a') || keys.has('arrowright') ? 1 : 0) - (keys.has('d') || keys.has('arrowleft') ? 1 : 0);
+    const steeringInput = ((keys.has('a') || keys.has('arrowright') ? 1 : 0) - (keys.has('d') || keys.has('arrowleft') ? 1 : 0)) * gameSettings.steeringSensitivity;
     const braking = keys.has(' ');
     const nosActive = applyNitrous(dt, throttle);
     steer = THREE.MathUtils.damp(steer, steeringInput, 5.5, dt);
@@ -2296,13 +2438,14 @@ function update(dt) {
     if (audioContext && oscillator && gainNode && !raceFinished) {
       const rpm = 850 + Math.min(6400, Math.abs(speed) / vehicle.maxSpeed * 6400 + Math.abs(throttle) * 450);
       oscillator.frequency.setTargetAtTime(34 + rpm / 42, audioContext.currentTime, 0.08);
-      gainNode.gain.setTargetAtTime(soundEnabled ? 0.012 + rpm * 0.0000014 : 0, audioContext.currentTime, 0.08);
+      gainNode.gain.setTargetAtTime(soundEnabled ? (0.012 + rpm * 0.0000014) * gameSettings.engineVolume : 0, audioContext.currentTime, 0.08);
     }
   }
   if (!garageMode && activeRaceMode === 'circuit') placeCar(point, dt);
   updateCamera(dt, point);
-  const mph = Math.round(Math.abs(speed) * 2.236936);
-  speedElement.textContent = String(mph).padStart(3, '0');
+  const displayedSpeed = Math.round(Math.abs(speed) * (gameSettings.speedUnits === 'kmh' ? 3.6 : 2.236936));
+  speedElement.textContent = String(displayedSpeed).padStart(3, '0');
+  speedUnitElement.textContent = gameSettings.speedUnits === 'kmh' ? 'KM/H' : 'MPH';
   speedFill.style.width = `${Math.min(100, Math.abs(speed) / vehicle.maxSpeed * 100)}%`;
   const transmission = activeGarageCar.transmission;
   const gearbox = gearboxTypes[transmission.type];
@@ -2552,11 +2695,45 @@ populatePowertrainOptions();
 createTuningControls();
 refreshGarage();
 setGarageView('race');
+syncSettingsControls();
+applyGraphicsSettings(gameSettings.antialias);
+
+document.querySelector('#settings-quality').addEventListener('change', (event) => {
+  const preset = qualityPresets[event.currentTarget.value];
+  if (!preset) return;
+  commitGameSettings({ ...gameSettings, ...preset, quality: event.currentTarget.value });
+});
+for (const controlId of [
+  'settings-render-scale',
+  'settings-antialias',
+  'settings-shadows',
+  'settings-volume',
+  'settings-units',
+  'settings-steering',
+  'settings-fov',
+  'settings-hud-scale'
+]) {
+  const control = document.querySelector(`#${controlId}`);
+  control.addEventListener(controlId === 'settings-volume' ? 'input' : 'change', () => readSettingsControls(controlId));
+}
+document.querySelector('#settings-reset-button').addEventListener('click', () => {
+  commitGameSettings({ ...DEFAULT_GAME_SETTINGS });
+});
+document.querySelector('#settings-done-button').addEventListener('click', () => settingsDialog.close());
+document.querySelector('#settings-close-button').addEventListener('click', () => settingsDialog.close());
+let settingsPausedRace = false;
+document.querySelector('#settings-open-button').addEventListener('click', () => {
+  settingsPausedRace = lapStarted && !paused && !raceFinished;
+  if (settingsPausedRace) togglePause();
+  settingsDialog.showModal();
+});
+settingsDialog.addEventListener('close', () => {
+  if (settingsPausedRace && paused && !raceFinished) togglePause();
+  settingsPausedRace = false;
+});
 
 document.querySelector('#sound-toggle').addEventListener('click', (event) => {
-  soundEnabled = !soundEnabled;
-  event.currentTarget.innerHTML = `♫ <span>SOUND ${soundEnabled ? 'ON' : 'OFF'}</span>`;
-  updateEngineAudio();
+  commitGameSettings({ ...gameSettings, soundEnabled: !soundEnabled });
 });
 const fullscreenButton = document.querySelector('#fullscreen-toggle');
 const fullscreenIcons = {
@@ -2616,6 +2793,7 @@ window.addEventListener('pointercancel', releaseTouchKey);
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
+  if (settingsDialog.open) return;
   if (event.target instanceof Element) {
     if (event.target.closest('input, select, textarea, [contenteditable="true"]')) return;
     if (event.target.closest('button, a') && !['escape', 'c'].includes(key)) return;
@@ -2647,12 +2825,12 @@ window.addEventListener('pagehide', saveGarage);
 let garagePointerId = null;
 let lastGaragePointerX = 0;
 window.addEventListener('pointerdown', (event) => {
-  if (!garageMode || event.target.closest('button, input, select, label')) return;
+  if (!garageMode || settingsDialog.open || event.target.closest('button, input, select, label')) return;
   garagePointerId = event.pointerId;
   lastGaragePointerX = event.clientX;
 });
 window.addEventListener('pointermove', (event) => {
-  if (garagePointerId !== event.pointerId) return;
+  if (settingsDialog.open || garagePointerId !== event.pointerId) return;
   garageOrbit.yaw += (event.clientX - lastGaragePointerX) * 0.012;
   lastGaragePointerX = event.clientX;
 });
@@ -2660,14 +2838,15 @@ window.addEventListener('pointerup', (event) => {
   if (garagePointerId === event.pointerId) garagePointerId = null;
 });
 window.addEventListener('wheel', (event) => {
-  if (!garageMode || event.target.closest('button, input, select, label')) return;
+  if (!garageMode || settingsDialog.open || event.target.closest('button, input, select, label')) return;
   garageOrbit.distance = THREE.MathUtils.clamp(garageOrbit.distance + event.deltaY * 0.008, 5.5, 15);
 });
 window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.4));
+  renderer.setPixelRatio(pixelRatioFor(renderer));
+  updateGraphicsStatus();
 });
 
 car.position.set(0, 0.02, 0);
