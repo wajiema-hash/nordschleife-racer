@@ -47,6 +47,7 @@ const dragEventSelect = document.querySelector('#drag-event-select');
 const dragEventDetail = document.querySelector('#drag-event-detail');
 const dragTree = document.querySelector('#drag-tree');
 const dragTreeLabel = document.querySelector('#drag-tree-label');
+const dragTreeLights = [...dragTree.querySelectorAll('.drag-tree-lights i')];
 const dragDistanceReadout = document.querySelector('#drag-distance-readout');
 const touchControls = document.querySelector('#touch-controls');
 const touchCameraButton = document.querySelector('#touch-camera-button');
@@ -190,6 +191,7 @@ function createSceneRenderTarget() {
 }
 
 let sceneRenderTarget = createSceneRenderTarget();
+let useDirectRender = false;
 const upscaleScene = new THREE.Scene();
 const upscaleCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const upscaleMaterial = new THREE.ShaderMaterial({
@@ -219,13 +221,34 @@ function recreateSceneRenderTarget() {
 }
 
 function resizeRenderTargets() {
-  renderer.setPixelRatio(displayPixelRatioFor(renderer));
+  const maxEdge = maximumRenderEdge(renderer);
+  const displayRatio = displayPixelRatioFor(renderer);
+  const outputWidth = Math.max(1, Math.floor(innerWidth * displayRatio));
+  const outputHeight = Math.max(1, Math.floor(innerHeight * displayRatio));
+  const targetScale = Math.min(gameSettings.renderScale, maxEdge / Math.max(outputWidth, outputHeight));
+  useDirectRender = gameSettings.upscaler === 'bilinear' && !gameSettings.antialias;
+  if (useDirectRender) {
+    const renderPixelRatio = Math.min(
+      displayRatio * targetScale,
+      maxEdge / Math.max(innerWidth, innerHeight)
+    );
+    renderer.setPixelRatio(renderPixelRatio);
+    renderer.setSize(innerWidth, innerHeight);
+    const inputSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+    lastRenderDimensions = {
+      inputWidth: inputSize.x,
+      inputHeight: inputSize.y,
+      outputWidth,
+      outputHeight
+    };
+    return;
+  }
+  renderer.setPixelRatio(displayRatio);
   renderer.setSize(innerWidth, innerHeight);
   const outputSize = renderer.getDrawingBufferSize(new THREE.Vector2());
-  const maxEdge = maximumRenderEdge(renderer);
-  const targetScale = Math.min(gameSettings.renderScale, maxEdge / Math.max(outputSize.x, outputSize.y));
-  const inputWidth = Math.max(1, Math.floor(outputSize.x * targetScale));
-  const inputHeight = Math.max(1, Math.floor(outputSize.y * targetScale));
+  const actualScale = Math.min(gameSettings.renderScale, maxEdge / Math.max(outputSize.x, outputSize.y));
+  const inputWidth = Math.max(1, Math.floor(outputSize.x * actualScale));
+  const inputHeight = Math.max(1, Math.floor(outputSize.y * actualScale));
   sceneRenderTarget.setSize(inputWidth, inputHeight);
   upscaleMaterial.uniforms.uInputSize.value.set(inputWidth, inputHeight);
   upscaleMaterial.uniforms.uOutputSize.value.copy(outputSize);
@@ -233,6 +256,11 @@ function resizeRenderTargets() {
 }
 
 function renderFrame() {
+  if (useDirectRender) {
+    renderer.setRenderTarget(null);
+    renderer.render(scene, camera);
+    return;
+  }
   renderer.setRenderTarget(sceneRenderTarget);
   renderer.render(scene, camera);
   renderer.setRenderTarget(null);
@@ -303,7 +331,9 @@ function updateGraphicsStatus() {
   const renderScale = (inputWidth / outputWidth).toFixed(2);
   const method = gameSettings.upscaler === 'fsr1' ? 'FSR 1 EASU' : 'bilinear';
   const aa = sceneRenderTarget.samples ? `${sceneRenderTarget.samples}× MSAA` : 'MSAA off';
-  const limited = gameSettings.renderScale > inputWidth / outputWidth ? ' · capped by GPU edge limit' : '';
+  const limited = gameSettings.renderScale - inputWidth / outputWidth > 0.01
+    ? ' · capped by GPU edge limit'
+    : '';
   const maximumResolution = edgeLimit >= 16384 ? '16K-capable' : '16K not supported on this GPU';
   settingsGraphicsStatus.textContent = `${method} · scene ${inputWidth}×${inputHeight} (${renderScale}×) → output ${outputWidth}×${outputHeight} · ${aa}${limited}. GPU edge cap: ${edgeLimit.toLocaleString()}px · ${maximumResolution}.`;
 }
@@ -930,6 +960,7 @@ function createRival(index, count, rivalId, rivalVehicle) {
   return {
     group,
     wheels,
+    trackPose: createTrackPose(),
     material: rivalBody,
     distance,
     lane,
@@ -986,7 +1017,7 @@ function updateRivals(dt) {
     });
     rival.speed = Math.min(rival.targetSpeed, rival.speed + driveForce / rival.mass * dt);
     rival.distance += rival.speed * dt;
-    const pose = pointAtProgress(rival.distance / trackLength);
+    const pose = pointAtProgress(rival.distance / trackLength, rival.trackPose);
     rival.group.position.set(
       pose.point.x + pose.normal.x * rival.lane,
       pose.y + pose.normal.y * rival.lane + 0.12,
@@ -1457,6 +1488,8 @@ function rebuildPlayerModel() {
   }
   bodyMat.color.setHex(vehicle.color);
   wheelMeshes = buildCarModel(car, bodyMat, vehicle.model);
+  const tireWidthScale = activeGarageCar.tune.tireWidth / 275;
+  for (const wheel of wheelMeshes) wheel.tire.scale.y = tireWidthScale;
 }
 
 function formatDistance(distance) {
@@ -1632,6 +1665,8 @@ function setGarageView(view) {
 }
 const startPoint = frameAt(0);
 const startGateTangentLength = Math.hypot(startPoint.tangent.x, startPoint.tangent.z) || 1;
+const playerTrackPose = createTrackPose();
+let currentTrackPoint = startPoint;
 let progress = 0;
 let raceDistance = 0;
 let raceRouteDistance = 0;
@@ -1649,6 +1684,8 @@ let engineTemperature = 75;
 let lapStarted = false;
 let paused = false;
 let raceFinished = false;
+let raceHudAccumulator = 0;
+let minimapAccumulator = 0;
 let crashContact = false;
 let currentGear = 1;
 let cameraMode = 0;
@@ -1671,6 +1708,8 @@ let rivals = [];
 let activeRaceMode = 'circuit';
 let activeDragEvent = dragEvents[0];
 let dragRaceState = null;
+let dragTreeStage = '';
+let dragReadoutAccumulator = 0;
 bestElement.textContent = formatStoredTime(bestLap);
 
 const keys = new Set();
@@ -1913,7 +1952,8 @@ function recoverToTrack() {
     return;
   }
 
-  const point = projectToTrack(playerPosition);
+  const point = projectToTrack(playerPosition, playerTrackPose);
+  currentTrackPoint = point;
   playerPosition.copy(point.point);
   progress = ((point.index / samples) % 1 + 1) % 1;
   heading = Math.atan2(point.tangent.x, point.tangent.z);
@@ -2032,29 +2072,38 @@ function updateDragRace(dt) {
   if (car.userData.wing) car.userData.wing.rotation.x = -THREE.MathUtils.degToRad(activeGarageCar.tune.wingAngle);
   for (const wheel of wheelMeshes) {
     wheel.pivot.rotation.y = 0;
-    wheel.tire.scale.y = activeGarageCar.tune.tireWidth / 275;
     wheel.tire.rotation.x -= speed * dt / 0.42;
   }
   if (dragRaceState.started) updateDragRivals(dt);
 
-  const lights = dragTree.querySelectorAll('.drag-tree-lights i');
-  lights.forEach((light) => light.classList.remove('lit'));
+  let nextStage = 'green';
+  let nextLabel = 'GREEN';
+  let litIndex = 3;
   if (!dragRaceState.started) {
     if (dragRaceState.countdown > 2) {
-      lights[0].classList.add('lit');
-      dragTreeLabel.textContent = 'STAGING';
+      nextStage = 'staging';
+      nextLabel = 'STAGING';
+      litIndex = 0;
     } else if (dragRaceState.countdown > 1) {
-      lights[1].classList.add('lit');
-      dragTreeLabel.textContent = 'AMBER';
+      nextStage = 'amber-one';
+      nextLabel = 'AMBER';
+      litIndex = 1;
     } else {
-      lights[2].classList.add('lit');
-      dragTreeLabel.textContent = 'AMBER';
+      nextStage = 'amber-two';
+      nextLabel = 'AMBER';
+      litIndex = 2;
     }
-  } else {
-    lights[3].classList.add('lit');
-    dragTreeLabel.textContent = 'GREEN';
   }
-  dragDistanceReadout.textContent = `${formatDistance(raceDistance).toUpperCase()} / ${formatDistance(activeDragEvent.distance).toUpperCase()}`;
+  if (nextStage !== dragTreeStage) {
+    dragTreeLights.forEach((light, index) => light.classList.toggle('lit', index === litIndex));
+    dragTreeLabel.textContent = nextLabel;
+    dragTreeStage = nextStage;
+  }
+  dragReadoutAccumulator += dt;
+  if (dragReadoutAccumulator >= 0.1) {
+    dragReadoutAccumulator %= 0.1;
+    dragDistanceReadout.textContent = `${formatDistance(raceDistance).toUpperCase()} / ${formatDistance(activeDragEvent.distance).toUpperCase()}`;
+  }
 
   if (dragRaceState.started) {
     const engineHeat = Math.max(0, vehicle.power - 300) * 0.07 + activeGarageCar.tune.boost * 0.8;
@@ -2079,27 +2128,38 @@ function nearestCorner(t) {
   return name;
 }
 
-function pointAtProgress(t) {
+function createTrackPose() {
+  return {
+    point: new THREE.Vector3(),
+    tangent: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+    up: new THREE.Vector3(),
+    y: 0,
+    index: 0,
+    curvature: 0,
+    bankAngle: 0
+  };
+}
+
+function pointAtProgress(t, target = createTrackPose()) {
   const scaled = ((t % 1) + 1) % 1 * samples;
   const index = Math.floor(scaled);
   const blend = scaled - index;
   const a = frameAt(index);
   const b = frameAt(index + 1);
-  const point = a.point.clone().lerp(b.point, blend);
-  point.y = THREE.MathUtils.lerp(a.y, b.y, blend);
-  const tangent = a.tangent.clone().lerp(b.tangent, blend).normalize();
-  const normal = a.normal.clone().lerp(b.normal, blend).normalize();
-  const up = a.up.clone().lerp(b.up, blend).normalize();
-  return {
-    point, tangent, normal, up,
-    y: point.y,
-    index,
-    curvature: THREE.MathUtils.lerp(a.curvature, b.curvature, blend),
-    bankAngle: THREE.MathUtils.lerp(a.bankAngle, b.bankAngle, blend)
-  };
+  target.point.copy(a.point).lerp(b.point, blend);
+  target.point.y = THREE.MathUtils.lerp(a.y, b.y, blend);
+  target.tangent.copy(a.tangent).lerp(b.tangent, blend).normalize();
+  target.normal.copy(a.normal).lerp(b.normal, blend).normalize();
+  target.up.copy(a.up).lerp(b.up, blend).normalize();
+  target.y = target.point.y;
+  target.index = index;
+  target.curvature = THREE.MathUtils.lerp(a.curvature, b.curvature, blend);
+  target.bankAngle = THREE.MathUtils.lerp(a.bankAngle, b.bankAngle, blend);
+  return target;
 }
 
-function projectToTrack(position) {
+function projectToTrack(position, target = createTrackPose()) {
   let bestProgress = progress * samples;
   let bestDistanceSquared = Infinity;
   let bestProgressDistance = Infinity;
@@ -2133,7 +2193,7 @@ function projectToTrack(position) {
     bestProgressDistance = Infinity;
     search(0, Math.floor(samples / 2));
   }
-  const pose = pointAtProgress(bestProgress / samples);
+  const pose = pointAtProgress(bestProgress / samples, target);
   pose.distanceSquared = bestDistanceSquared;
   return pose;
 }
@@ -2178,6 +2238,10 @@ function drawMap() {
   mapContext.shadowBlur = 0;
 }
 
+const cameraForward = new THREE.Vector3();
+const cameraDesired = new THREE.Vector3();
+const cameraHoodPosition = new THREE.Vector3();
+
 function placeCar(point, dt) {
   const offsetX = playerPosition.x - point.point.x;
   const offsetZ = playerPosition.z - point.point.z;
@@ -2201,7 +2265,6 @@ function placeCar(point, dt) {
   });
   for (const wheel of wheelMeshes) {
     wheel.pivot.rotation.y = wheel.isFront ? wheelSteerAngle : 0;
-    wheel.tire.scale.y = activeGarageCar.tune.tireWidth / 275;
     wheel.tire.rotation.x -= speed * dt / 0.42;
   }
   return point;
@@ -2221,9 +2284,9 @@ function updateCamera(dt, point) {
   }
   if (activeRaceMode === 'drag') {
     const speedFraction = Math.min(1, Math.abs(speed) / vehicle.maxSpeed);
-    const forward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+    const forward = cameraForward.set(Math.sin(heading), 0, Math.cos(heading));
     if (cameraMode === 3) {
-      const hoodPosition = new THREE.Vector3(
+      const hoodPosition = cameraHoodPosition.set(
         car.position.x + forward.x * 1.35,
         car.position.y + 1.35,
         car.position.z + forward.z * 1.35
@@ -2238,7 +2301,7 @@ function updateCamera(dt, point) {
     }
     const targetDistance = (cameraMode === 0 ? 9.5 : cameraMode === 1 ? 16.5 : 6) + speedFraction * 0.8;
     const height = cameraMode === 0 ? 4.5 : cameraMode === 1 ? 7.8 : 2.5;
-    const desired = new THREE.Vector3(
+    const desired = cameraDesired.set(
       car.position.x,
       car.position.y + height,
       car.position.z - targetDistance
@@ -2248,14 +2311,14 @@ function updateCamera(dt, point) {
     return;
   }
   const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
-  const forward = new THREE.Vector3(
+  const forward = cameraForward.set(
     Math.sin(heading) * Math.cos(grade),
     Math.sin(grade),
     Math.cos(heading) * Math.cos(grade)
   );
   const speedFraction = Math.min(1, Math.abs(speed) / vehicle.maxSpeed);
   if (cameraMode === 3) {
-    const hoodPosition = new THREE.Vector3(
+    const hoodPosition = cameraHoodPosition.set(
       car.position.x + forward.x * 1.5,
       car.position.y + 1.35 + forward.y,
       car.position.z + forward.z * 1.5
@@ -2270,7 +2333,7 @@ function updateCamera(dt, point) {
   }
   const targetDistance = (cameraMode === 0 ? 9.5 : cameraMode === 1 ? 15 : 5.8) + speedFraction * 0.9;
   const height = cameraMode === 0 ? 4.8 : cameraMode === 1 ? 7.8 : 2.4;
-  const desired = new THREE.Vector3(
+  const desired = cameraDesired.set(
     car.position.x - forward.x * targetDistance,
     car.position.y + height,
     car.position.z - forward.z * targetDistance
@@ -2302,7 +2365,7 @@ function setGarageMode(enabled) {
 }
 
 function update(dt) {
-  let point = activeRaceMode === 'drag' ? startPoint : projectToTrack(playerPosition);
+  let point = activeRaceMode === 'drag' ? startPoint : currentTrackPoint;
   if (lapStarted && !paused && activeRaceMode === 'drag') updateDragRace(dt);
   if (lapStarted && !paused && activeRaceMode === 'circuit') {
     elapsed += dt;
@@ -2460,7 +2523,8 @@ function update(dt) {
     playerPosition.z += (forwardZ * speed - Math.sin(heading) * lateralVelocity) * dt;
 
     const previousProgress = progress;
-    point = projectToTrack(playerPosition);
+    point = projectToTrack(playerPosition, playerTrackPose);
+    currentTrackPoint = point;
     progress = ((point.index / samples) % 1 + 1) % 1;
     let progressDelta = progress - previousProgress;
     if (progressDelta < -0.5) progressDelta += 1;
@@ -2533,11 +2597,6 @@ function update(dt) {
     }
   }
   if (!garageMode && activeRaceMode === 'circuit') placeCar(point, dt);
-  updateCamera(dt, point);
-  const displayedSpeed = Math.round(Math.abs(speed) * (gameSettings.speedUnits === 'kmh' ? 3.6 : 2.236936));
-  speedElement.textContent = String(displayedSpeed).padStart(3, '0');
-  speedUnitElement.textContent = gameSettings.speedUnits === 'kmh' ? 'KM/H' : 'MPH';
-  speedFill.style.width = `${Math.min(100, Math.abs(speed) / vehicle.maxSpeed * 100)}%`;
   const transmission = activeGarageCar.transmission;
   const gearbox = gearboxTypes[transmission.type];
   if (speed > 0.5 && gearbox.type !== 'manual' && gearbox.type !== 'cvt') {
@@ -2551,15 +2610,29 @@ function update(dt) {
       if (speed < downshiftSpeed) currentGear -= 1;
     }
   }
-  const gearSuffix = currentGear === 1 ? 'ST' : currentGear === 2 ? 'ND' : currentGear === 3 ? 'RD' : 'TH';
-  gearElement.textContent = speed < -0.5 ? 'REV' : speed < 1 ? 'N' : gearbox.type === 'cvt' ? 'CVT' : `${currentGear}${gearSuffix}`;
-  lapElement.textContent = formatTime(elapsed);
-  cornerElement.textContent = activeRaceMode === 'drag' ? 'DRAG STRIP' : nearestCorner(progress);
-  if (rivals.length) {
-    const position = 1 + rivals.filter((rival) => rival.distance > raceDistance).length;
-    racePositionElement.textContent = `P${position} / ${rivals.length + 1}`;
+  raceHudAccumulator += dt;
+  if (raceHudAccumulator >= 1 / 15) {
+    raceHudAccumulator %= 1 / 15;
+    const displayedSpeed = Math.round(Math.abs(speed) * (gameSettings.speedUnits === 'kmh' ? 3.6 : 2.236936));
+    speedElement.textContent = String(displayedSpeed).padStart(3, '0');
+    speedFill.style.width = `${Math.min(100, Math.abs(speed) / vehicle.maxSpeed * 100)}%`;
+    const gearSuffix = currentGear === 1 ? 'ST' : currentGear === 2 ? 'ND' : currentGear === 3 ? 'RD' : 'TH';
+    gearElement.textContent = speed < -0.5 ? 'REV' : speed < 1 ? 'N' : gearbox.type === 'cvt' ? 'CVT' : `${currentGear}${gearSuffix}`;
+    lapElement.textContent = formatTime(elapsed);
+    cornerElement.textContent = activeRaceMode === 'drag' ? 'DRAG STRIP' : nearestCorner(progress);
+    if (rivals.length) {
+      let ahead = 0;
+      for (const rival of rivals) if (rival.distance > raceDistance) ahead += 1;
+      racePositionElement.textContent = `P${ahead + 1} / ${rivals.length + 1}`;
+    }
   }
-  if (activeRaceMode === 'circuit') drawMap();
+  if (activeRaceMode === 'circuit' && !garageMode) {
+    minimapAccumulator += dt;
+    if (minimapAccumulator >= 0.1) {
+      minimapAccumulator %= 0.1;
+      drawMap();
+    }
+  }
 }
 
 function previewEngineSetup() {
@@ -2696,8 +2769,11 @@ function startRace() {
   raceRouteDistance = 0;
   startGateArmed = false;
   progress = 0;
+  currentTrackPoint = startPoint;
   currentLap = 1;
   elapsed = 0;
+  raceHudAccumulator = 1 / 15;
+  minimapAccumulator = 0.1;
   lapElement.textContent = formatTime(0);
   speed = 0;
   speedElement.textContent = '000';
@@ -2731,8 +2807,10 @@ function startRace() {
     camera.position.set(DRAG_LANES[3], 5, DRAG_GRID_START_Z - 13);
     camera.lookAt(DRAG_LANES[3], 1, DRAG_GRID_START_Z + 25);
     dragTreeLabel.textContent = 'STAGING';
+    dragTreeStage = 'staging';
+    dragReadoutAccumulator = 0;
     dragDistanceReadout.textContent = `0 M / ${formatDistance(activeDragEvent.distance).toUpperCase()}`;
-    dragTree.querySelectorAll('.drag-tree-lights i').forEach((light) => light.classList.remove('lit'));
+    dragTreeLights.forEach((light) => light.classList.remove('lit'));
     dragTree.querySelector('.tree-red').classList.add('lit');
   } else {
     const startForward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
@@ -2951,9 +3029,21 @@ const simulationStep = 1 / 60;
 let simulationRemainder = 0;
 function animate() {
   requestAnimationFrame(animate);
-  const timing = accumulateFixedSteps(simulationRemainder, clock.getDelta(), simulationStep);
+  const frameDelta = clock.getDelta();
+  if (garageMode) {
+    updateCamera(Math.min(frameDelta, 0.1), currentTrackPoint);
+    renderFrame();
+    return;
+  }
+  if (paused || raceFinished || !lapStarted) {
+    updateCamera(Math.min(frameDelta, 0.1), activeRaceMode === 'drag' ? startPoint : currentTrackPoint);
+    renderFrame();
+    return;
+  }
+  const timing = accumulateFixedSteps(simulationRemainder, frameDelta, simulationStep);
   simulationRemainder = timing.remainder;
   for (let step = 0; step < timing.steps; step++) update(simulationStep);
+  updateCamera(Math.min(frameDelta, 0.1), activeRaceMode === 'drag' ? startPoint : currentTrackPoint);
   renderFrame();
 }
 animate();
