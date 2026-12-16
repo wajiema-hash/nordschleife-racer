@@ -8,6 +8,7 @@ import { createDragRaceState, stepDragRace } from './drag-logic.js';
 import { parseDragRecords, recordDragTime } from './race-records.js';
 import { NOS_CAPACITY_SECONDS, NOS_KIT_COST, consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
 import { createTransmission, gearSpeedLimit, gearboxTypes } from './transmission.js';
+import { calculateSteeringAngle } from './handling.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -1749,8 +1750,17 @@ function placeCar(point, dt) {
   );
   if (car.userData.wing) car.userData.wing.rotation.x = -THREE.MathUtils.degToRad(activeGarageCar.tune.wingAngle);
   car.rotation.set(-grade + THREE.MathUtils.clamp(longitudinalAcceleration * 0.004, -0.08, 0.08), heading, point.bankAngle + THREE.MathUtils.clamp(-lateralAcceleration * 0.004, -0.11, 0.11));
+  const wheelSteerAngle = calculateSteeringAngle({
+    input: steer,
+    steeringLock: vehicle.steeringLock,
+    speed: Math.abs(speed),
+    maxLateralG: vehicle.maxLateralG,
+    surfaceGrip: Math.abs(lateralOffset) < 9.25 ? 1 : 0.24,
+    direction: speed < 0 ? -1 : 1,
+    toe: activeGarageCar.tune.toe
+  });
   for (const wheel of wheelMeshes) {
-    wheel.pivot.rotation.y = wheel.isFront ? steer * vehicle.steeringLock * (speed < 0 ? -1 : 1) / (1 + Math.abs(speed) * 0.055) : 0;
+    wheel.pivot.rotation.y = wheel.isFront ? wheelSteerAngle : 0;
     wheel.tire.scale.y = activeGarageCar.tune.tireWidth / 275;
     wheel.tire.rotation.x -= speed * dt / 0.42;
   }
@@ -1869,7 +1879,7 @@ function update(dt) {
     const normalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
     const sideOffset = ((playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z) / normalLength;
     const onRoad = Math.abs(sideOffset) < 9.25;
-    const surfaceGrip = onRoad ? 0.9 : 0.24;
+    const surfaceGrip = onRoad ? 1 : 0.24;
     const speedBeforeUpdate = speed;
     const speedMagnitude = Math.abs(speed);
     const induction = inductions[activeGarageCar.induction];
@@ -1916,8 +1926,15 @@ function update(dt) {
 
     const forwardSpeed = Math.abs(speed);
     const direction = speed < 0 ? -1 : 1;
-    const steeringAngle = steer * vehicle.steeringLock * direction *
-      (1 + activeGarageCar.tune.toe * 0.4) / (1 + forwardSpeed * 0.055);
+    const steeringAngle = calculateSteeringAngle({
+      input: steer,
+      steeringLock: vehicle.steeringLock,
+      speed: forwardSpeed,
+      maxLateralG: vehicle.maxLateralG,
+      surfaceGrip,
+      direction,
+      toe: activeGarageCar.tune.toe
+    });
     if (forwardSpeed > 2) {
       const frontAxle = 1.18;
       const rearAxle = 1.52;
