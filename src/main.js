@@ -84,6 +84,26 @@ const finishTitle = document.querySelector('#finish-title');
 const finishDetail = document.querySelector('#finish-detail');
 const toast = document.querySelector('#toast');
 
+function readLocalStorage(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch (error) {
+    console.warn(`Unable to read saved setting "${key}".`, error);
+    return null;
+  }
+}
+
+function writeLocalStorage(key, value, failureMessage) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (error) {
+    console.error(`Unable to save "${key}".`, error);
+    if (failureMessage) showToast(failureMessage);
+    return false;
+  }
+}
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9baea9);
 scene.fog = new THREE.FogExp2(0x9baea9, 0.00155);
@@ -112,7 +132,7 @@ sun.shadow.camera.bottom = -260;
 sun.shadow.bias = -0.00015;
 scene.add(sun);
 
-const storedTrackId = localStorage.getItem('nordschleife-track');
+const storedTrackId = readLocalStorage('nordschleife-track');
 const selectedTrackId = tracks[storedTrackId] ? storedTrackId : 'nordschleife';
 const selectedTrack = tracks[selectedTrackId];
 trackSelect.value = selectedTrackId;
@@ -718,7 +738,20 @@ function createRival(index, count, rivalId, rivalVehicle) {
   const distance = (index - (count - 1) / 2) * 11;
   const lane = index % 2 === 0 ? -3.1 : 3.1;
   const pace = Math.min(vehicle.maxSpeed * (0.94 + random() * 0.13), rivalVehicle.maxSpeed * (1.01 + random() * 0.04));
-  return { group, wheels, material: rivalBody, distance, lane, speed: 0, acceleration: rivalVehicle.acceleration, targetSpeed: pace, carId: rivalId };
+  return {
+    group,
+    wheels,
+    material: rivalBody,
+    distance,
+    lane,
+    speed: 0,
+    acceleration: rivalVehicle.acceleration,
+    power: rivalVehicle.power,
+    mass: rivalVehicle.mass,
+    tireForceLimit: rivalVehicle.mass * 9.81 * rivalVehicle.maxLateralG,
+    targetSpeed: pace,
+    carId: rivalId
+  };
 }
 
 function disposeRival(rival) {
@@ -755,7 +788,14 @@ function setDragGrid() {
 
 function updateRivals(dt) {
   for (const rival of rivals) {
-    rival.speed = Math.min(rival.targetSpeed, rival.speed + rival.acceleration * 0.65 * dt);
+    const requestedForce = rival.acceleration * rival.mass;
+    const driveForce = calculatePowerLimitedDriveForce({
+      powerHp: rival.power,
+      speed: rival.speed,
+      requestedForce,
+      tireForceLimit: rival.tireForceLimit
+    });
+    rival.speed = Math.min(rival.targetSpeed, rival.speed + driveForce / rival.mass * dt);
     rival.distance += rival.speed * dt;
     const pose = pointAtProgress(rival.distance / trackLength);
     rival.group.position.set(
@@ -774,7 +814,14 @@ function updateRivals(dt) {
 
 function updateDragRivals(dt) {
   for (const rival of rivals) {
-    rival.speed = Math.min(rival.targetSpeed, rival.speed + rival.acceleration * 0.72 * dt);
+    const requestedForce = rival.acceleration * rival.mass;
+    const driveForce = calculatePowerLimitedDriveForce({
+      powerHp: rival.power,
+      speed: rival.speed,
+      requestedForce,
+      tireForceLimit: rival.tireForceLimit
+    });
+    rival.speed = Math.min(rival.targetSpeed, rival.speed + driveForce / rival.mass * dt);
     rival.distance += rival.speed * dt;
     rival.group.position.set(rival.dragLane, 0.02, DRAG_GRID_START_Z + rival.distance);
     for (const wheel of rival.wheels) wheel.tire.rotation.x -= rival.speed * dt / 0.42;
@@ -1028,7 +1075,7 @@ function previewTune() {
 let vehicle = vehicles['911-gt3'];
 let garageState;
 try {
-  garageState = JSON.parse(localStorage.getItem('nordschleife-garage')) ?? null;
+  garageState = JSON.parse(readLocalStorage('nordschleife-garage')) ?? null;
 } catch (error) {
   console.warn('Saved garage data could not be read; starting a fresh garage.', error);
 }
@@ -1059,12 +1106,7 @@ let activeGarageCar = garageState.cars.find((carState) => carState.id === garage
 garageState.activeCar = activeGarageCar.id;
 
 function saveGarage() {
-  try {
-    localStorage.setItem('nordschleife-garage', JSON.stringify(garageState));
-  } catch (error) {
-    console.error('Unable to save garage progress.', error);
-    showToast('GARAGE SAVE FAILED');
-  }
+  writeLocalStorage('nordschleife-garage', JSON.stringify(garageState), 'GARAGE SAVE FAILED');
 }
 
 function installedPerformance(carState, tune = carState.tune ?? defaultTune) {
@@ -1282,7 +1324,7 @@ function renderMarket(view) {
     ? junkyardListings.map((listing) => ({ ...listing, price: listing.price, used: true }))
     : Object.entries(dealershipPrices).map(([id, price]) => ({
       id, price, condition: 100, used: false,
-      description: `${vehicles[id].className} · ${vehicles[id].power} hp · ${engines[vehicles[id].stockEngine].name}`
+      description: `${vehicles[id].power} hp · ${engines[vehicles[id].stockEngine].name}`
     }));
   const searchTerm = marketSearch.value.trim().toLocaleLowerCase();
   const classFilter = marketClassFilter.value;
@@ -1366,12 +1408,12 @@ let cameraMode = 0;
 let garageMode = true;
 let garageOrbit = { yaw: 0.62, pitch: 0.12, distance: 9.5 };
 let elapsed = 0;
-const savedBestLap = localStorage.getItem('nordschleife-best-lap');
+const savedBestLap = readLocalStorage('nordschleife-best-lap');
 let bestLap = savedBestLap === null ? Number.NaN : Number(savedBestLap);
 const dragBestStorageKey = 'nordschleife-drag-bests';
 let dragBestTimes;
 try {
-  dragBestTimes = parseDragRecords(localStorage.getItem(dragBestStorageKey), dragEvents.map(({ id }) => id));
+  dragBestTimes = parseDragRecords(readLocalStorage(dragBestStorageKey), dragEvents.map(({ id }) => id));
 } catch (error) {
   console.warn('Saved drag-race records could not be read; ignoring invalid records.', error);
   dragBestTimes = {};
@@ -1396,16 +1438,39 @@ let nosSaveAccumulator = 0;
 
 function startEngineAudio() {
   if (!audioContext) {
-    audioContext = new AudioContext();
-    oscillator = audioContext.createOscillator();
-    gainNode = audioContext.createGain();
-    oscillator.type = 'sawtooth';
-    gainNode.gain.value = 0.018;
-    oscillator.connect(gainNode);
-    gainNode.connect(audioContext.destination);
-    oscillator.start();
+    const AudioContextConstructor = window.AudioContext ?? window.webkitAudioContext;
+    if (!AudioContextConstructor) {
+      soundEnabled = false;
+      const soundToggle = document.querySelector('#sound-toggle');
+      soundToggle.innerHTML = '♫ <span>SOUND UNAVAILABLE</span>';
+      soundToggle.disabled = true;
+      console.warn('Web Audio is unavailable; continuing without engine audio.');
+      return;
+    }
+    try {
+      audioContext = new AudioContextConstructor();
+      oscillator = audioContext.createOscillator();
+      gainNode = audioContext.createGain();
+      oscillator.type = 'sawtooth';
+      gainNode.gain.value = 0.018;
+      oscillator.connect(gainNode);
+      gainNode.connect(audioContext.destination);
+      oscillator.start();
+    } catch (error) {
+      soundEnabled = false;
+      audioContext = null;
+      oscillator = null;
+      gainNode = null;
+      const soundToggle = document.querySelector('#sound-toggle');
+      soundToggle.innerHTML = '♫ <span>SOUND UNAVAILABLE</span>';
+      soundToggle.disabled = true;
+      console.warn('Engine audio could not be initialized; continuing without sound.', error);
+      return;
+    }
   }
-  audioContext.resume();
+  audioContext.resume().catch((error) => {
+    console.warn('Engine audio could not be resumed.', error);
+  });
   updateEngineAudio();
 }
 
@@ -1571,12 +1636,7 @@ function finishRace(lapTime) {
     bestElement.textContent = formatStoredTime(record.best);
     if (record.improved) {
       recordSummary = ' · PERSONAL BEST';
-      try {
-        localStorage.setItem(dragBestStorageKey, JSON.stringify(dragBestTimes));
-      } catch (error) {
-        console.error('Unable to save drag-race records.', error);
-        showToast('DRAG RECORD SAVE FAILED');
-      }
+      writeLocalStorage(dragBestStorageKey, JSON.stringify(dragBestTimes), 'DRAG RECORD SAVE FAILED');
     }
   }
   finishDetail.textContent = `${eventSummary} · ${formatTime(lapTime)}${recordSummary} · +€${prize.toLocaleString('en-US')}`;
@@ -1599,12 +1659,22 @@ function updateDragRace(dt) {
     : throttle;
   const powerDelivery = induction.lag ? 0.62 + engineBoost * 0.38 : 1;
   const previousSpeed = speed;
+  const gearMultiplier = gearbox.type === 'cvt'
+    ? gearRatio / 2.8 * 1.12
+    : gearRatio / activeGarageCar.transmission.ratios[0];
+  const accelerationDemand = vehicle.acceleration * gearMultiplier *
+    powerDelivery * (nosActive ? 1.45 : 1);
+  const dragDriveForce = calculatePowerLimitedDriveForce({
+    powerHp: vehicle.power * (nosActive ? 1.45 : 1),
+    speed: Math.abs(speed),
+    requestedForce: vehicle.mass * accelerationDemand,
+    tireForceLimit: vehicle.mass * vehicle.maxLateralG * 9.81
+  });
   dragRaceState = stepDragRace(dragRaceState, {
     dt,
     throttle,
     braking,
-    acceleration: vehicle.acceleration * (gearbox.type === 'cvt' ? gearRatio / 2.8 * 1.12 : gearRatio / activeGarageCar.transmission.ratios[0]) *
-      powerDelivery * (nosActive ? 1.45 : 1),
+    acceleration: dragDriveForce / vehicle.mass,
     brakePower: vehicle.braking * 1.55,
     maxSpeed: gearSpeedLimit(vehicle.maxSpeed, activeGarageCar.transmission, currentGear),
     aeroDrag: vehicle.aeroDrag
@@ -2101,7 +2171,7 @@ function update(dt) {
       const improvedBest = !Number.isFinite(bestLap) || elapsed < bestLap;
       if (improvedBest) {
         bestLap = elapsed;
-        localStorage.setItem('nordschleife-best-lap', String(bestLap));
+        writeLocalStorage('nordschleife-best-lap', String(bestLap), 'BEST LAP SAVE FAILED');
         bestElement.textContent = formatTime(bestLap);
       }
       if (rivals.length) {
@@ -2352,7 +2422,7 @@ function returnToGarage() {
 document.querySelector('#finish-button').addEventListener('click', returnToGarage);
 
 trackSelect.addEventListener('change', () => {
-  localStorage.setItem('nordschleife-track', trackSelect.value);
+  writeLocalStorage('nordschleife-track', trackSelect.value, 'TRACK PREFERENCE NOT SAVED');
   location.reload();
 });
 
@@ -2386,7 +2456,11 @@ touchControls.addEventListener('pointerdown', (event) => {
 function releaseTouchKey(event) {
   const active = activeTouchKeys.get(event.pointerId);
   if (!active) return;
-  keys.delete(active.key);
+  if (![...activeTouchKeys.entries()].some(([pointerId, value]) =>
+    pointerId !== event.pointerId && value.key === active.key
+  )) {
+    keys.delete(active.key);
+  }
   active.button.classList.remove('pressed');
   activeTouchKeys.delete(event.pointerId);
 }
@@ -2395,7 +2469,10 @@ window.addEventListener('pointercancel', releaseTouchKey);
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
-  if (event.target instanceof Element && event.target.closest('input, select, textarea, button, a, [contenteditable="true"]')) return;
+  if (event.target instanceof Element) {
+    if (event.target.closest('input, select, textarea, [contenteditable="true"]')) return;
+    if (event.target.closest('button, a') && !['escape', 'c'].includes(key)) return;
+  }
   if (event.repeat && ['escape', 'c', 'r', 'e', 'q'].includes(key)) return;
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'r'].includes(key)) event.preventDefault();
   if ((key === 'e' || key === 'q') && lapStarted && !paused && !raceFinished &&
