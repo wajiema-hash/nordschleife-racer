@@ -2558,6 +2558,30 @@ document.querySelector('#sound-toggle').addEventListener('click', (event) => {
   event.currentTarget.innerHTML = `♫ <span>SOUND ${soundEnabled ? 'ON' : 'OFF'}</span>`;
   updateEngineAudio();
 });
+const fullscreenButton = document.querySelector('#fullscreen-toggle');
+const fullscreenIcons = {
+  enter: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" /></svg>',
+  exit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h6V3M15 3v6h6M21 15h-6v6M9 21v-6H3" /></svg>'
+};
+function updateFullscreenButton() {
+  const isFullscreen = Boolean(document.fullscreenElement);
+  const label = isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen';
+  fullscreenButton.innerHTML = isFullscreen ? fullscreenIcons.exit : fullscreenIcons.enter;
+  fullscreenButton.setAttribute('aria-label', label);
+  fullscreenButton.setAttribute('aria-pressed', String(isFullscreen));
+  fullscreenButton.title = label;
+}
+fullscreenButton.addEventListener('click', async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch (error) {
+    console.warn('Fullscreen mode could not be changed.', error);
+    showToast('FULLSCREEN IS NOT AVAILABLE');
+  }
+});
+document.addEventListener('fullscreenchange', updateFullscreenButton);
+updateFullscreenButton();
 touchCameraButton.addEventListener('click', cycleCamera);
 touchPauseButton.addEventListener('click', togglePause);
 document.querySelector('#pause-resume-button').addEventListener('click', togglePause);
