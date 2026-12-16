@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { vehicles } from '../src/car-catalog.js';
 import { dragEvents } from '../src/drag-events.js';
-import { createDragRaceState, stepDragRace } from '../src/drag-logic.js';
+import { createDragRaceState, dragActiveTime, stepDragRace } from '../src/drag-logic.js';
 
 test('drag event catalog has twelve distinct distances and valid car classes', () => {
   assert.equal(dragEvents.length, 12);
@@ -18,15 +18,23 @@ test('drag event catalog has twelve distinct distances and valid car classes', (
 
 test('drag countdown stages before accelerating and accounts for green-flag time', () => {
   let state = createDragRaceState(402.3, 3);
+  assert.equal(dragActiveTime(state, 0.1), 0);
   state = stepDragRace(state, { dt: 2, throttle: 1, braking: false, acceleration: 10, brakePower: 12, maxSpeed: 90 });
   assert.equal(state.started, false);
   assert.equal(state.distance, 0);
   assert.equal(state.countdown, 1);
+  assert.equal(dragActiveTime(state, 0.25), 0);
 
+  assert.equal(dragActiveTime(state, 1.25), 0.25);
   state = stepDragRace(state, { dt: 1.25, throttle: 1, braking: false, acceleration: 10, brakePower: 12, maxSpeed: 90 });
   assert.equal(state.started, true);
   assert.ok(state.elapsed > 0.24 && state.elapsed < 0.26);
   assert.ok(state.distance > 0);
+});
+
+test('drag active time rejects invalid timer steps', () => {
+  assert.throws(() => dragActiveTime(createDragRaceState(402), -0.1), RangeError);
+  assert.throws(() => dragActiveTime(createDragRaceState(402), Number.NaN), RangeError);
 });
 
 test('drag race finish is distance-gated, and braking reduces speed', () => {

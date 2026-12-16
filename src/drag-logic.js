@@ -16,6 +16,13 @@ export function createDragRaceState(finishDistance, countdown = 3) {
   };
 }
 
+export function dragActiveTime(state, dt) {
+  if (!Number.isFinite(dt) || dt < 0) {
+    throw new RangeError('Drag active time requires a non-negative finite step.');
+  }
+  return state.started ? dt : Math.max(0, dt - state.countdown);
+}
+
 export function stepDragRace(state, { dt, throttle, braking, acceleration, brakePower, maxSpeed, aeroDrag = 0 }) {
   if (![dt, throttle, acceleration, brakePower, maxSpeed, aeroDrag].every(Number.isFinite) ||
       dt < 0 || acceleration < 0 || brakePower < 0 || maxSpeed <= 0 || aeroDrag < 0) {
@@ -26,7 +33,7 @@ export function stepDragRace(state, { dt, throttle, braking, acceleration, brake
   const countdown = state.started ? 0 : Math.max(0, state.countdown - dt);
   if (!state.started && countdown > 0) return { ...state, countdown };
 
-  const activeTime = state.started ? dt : Math.max(0, dt - state.countdown);
+  const activeTime = dragActiveTime(state, dt);
   const started = state.started || countdown === 0;
   if (!started) return { ...state, countdown };
 

@@ -13,10 +13,11 @@ import {
 import { tracks } from './track-layout.js';
 import { selectRivalEntries, updateStartGate } from './race-logic.js';
 import { dragEvents } from './drag-events.js';
-import { createDragRaceState, stepDragRace } from './drag-logic.js';
+import { createDragRaceState, dragActiveTime, stepDragRace } from './drag-logic.js';
 import { parseDragRecords, recordDragTime } from './race-records.js';
 import { consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
 import { createTransmission, gearSpeedLimit, gearboxTypes } from './transmission.js';
+import { accumulateFixedSteps } from './simulation-clock.js';
 import {
   calculateAxleForces,
   calculateDrivetrainSplit,
@@ -259,28 +260,41 @@ makeStrip(18.5, 0.025, new THREE.MeshStandardMaterial({ color: 0x777a76, roughne
 const kerbMatRed = new THREE.MeshStandardMaterial({ color: 0xc13e35, roughness: 0.75, side: THREE.DoubleSide });
 const kerbMatWhite = new THREE.MeshStandardMaterial({ color: 0xe7e4dc, roughness: 0.75, side: THREE.DoubleSide });
 const kerbWidth = 0.85;
+const kerbBuffers = new Map([
+  [kerbMatRed, { positions: [], indices: [] }],
+  [kerbMatWhite, { positions: [], indices: [] }]
+]);
 for (let i = 0; i < samples; i += 4) {
   const stripe = Math.floor(i / 4) % 2 === 0;
   const material = stripe ? kerbMatRed : kerbMatWhite;
   for (const sign of [-1, 1]) {
     const center = sign * 9.55;
-    const positions = [];
+    const buffer = kerbBuffers.get(material);
+    const vertexOffset = buffer.positions.length / 3;
     for (const [offsetIndex, lateral] of [[i, center - kerbWidth / 2], [i, center + kerbWidth / 2], [Math.min(i + 4, samples), center - kerbWidth / 2], [Math.min(i + 4, samples), center + kerbWidth / 2]]) {
       const index = offsetIndex % samples;
       const { point, normal, up } = frameAt(index);
-      positions.push(
+      buffer.positions.push(
         point.x + normal.x * lateral + up.x * 0.08,
         point.y + normal.y * lateral + up.y * 0.08,
         point.z + normal.z * lateral + up.z * 0.08
       );
     }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setIndex([0, 2, 1, 2, 3, 1]);
-    geometry.computeVertexNormals();
-    const kerb = new THREE.Mesh(geometry, material);
-    scene.add(kerb);
+    buffer.indices.push(
+      vertexOffset, vertexOffset + 2, vertexOffset + 1,
+      vertexOffset + 2, vertexOffset + 3, vertexOffset + 1
+    );
   }
+}
+for (const [material, buffer] of kerbBuffers) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(buffer.positions, 3));
+  geometry.setIndex(buffer.indices);
+  geometry.computeVertexNormals();
+  const kerb = new THREE.Mesh(geometry, material);
+  kerb.receiveShadow = false;
+  kerb.castShadow = false;
+  scene.add(kerb);
 }
 
 const barrierMaterial = new THREE.MeshStandardMaterial({ color: 0x9b9c96, roughness: 0.55, metalness: 0.45 });
@@ -1741,7 +1755,8 @@ function finishRace(lapTime) {
 function updateDragRace(dt) {
   const throttle = keys.has('w') || keys.has('arrowup') ? 1 : 0;
   const braking = keys.has('s') || keys.has('arrowdown') || keys.has(' ');
-  const nosActive = applyNitrous(dt, throttle);
+  const activeTime = dragActiveTime(dragRaceState, dt);
+  const nosActive = activeTime > 0 && applyNitrous(activeTime, throttle);
   const gearbox = gearboxTypes[activeGarageCar.transmission.type];
   const gearRatio = activeGarageCar.transmission.ratios[Math.min(currentGear - 1, activeGarageCar.transmission.ratios.length - 1)];
   const induction = inductionKits[activeGarageCar.inductionKit];
@@ -2311,7 +2326,6 @@ function update(dt) {
     racePositionElement.textContent = `P${position} / ${rivals.length + 1}`;
   }
   if (activeRaceMode === 'circuit') drawMap();
-  renderer.render(scene, camera);
 }
 
 function previewEngineSetup() {
@@ -2450,7 +2464,10 @@ function startRace() {
   progress = 0;
   currentLap = 1;
   elapsed = 0;
+  lapElement.textContent = formatTime(0);
   speed = 0;
+  speedElement.textContent = '000';
+  speedFill.style.width = '0%';
   engineBoost = 0;
   engineTemperature = 75;
   currentGear = 1;
@@ -2634,9 +2651,13 @@ car.rotation.y = 0.38;
 setGarageMode(true);
 drawMap();
 renderer.render(scene, camera);
+const simulationStep = 1 / 60;
+let simulationRemainder = 0;
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.04);
-  update(dt);
+  const timing = accumulateFixedSteps(simulationRemainder, clock.getDelta(), simulationStep);
+  simulationRemainder = timing.remainder;
+  for (let step = 0; step < timing.steps; step++) update(simulationStep);
+  renderer.render(scene, camera);
 }
 animate();
