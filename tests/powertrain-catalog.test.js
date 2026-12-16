@@ -11,7 +11,11 @@ import {
 
 test('powertrain catalog contains broad regional engine and forced-induction choices', () => {
   assert.ok(Object.keys(engines).length >= 80);
-  for (const id of ['toyota-2jz-gte', 'nissan-rb26dett', 'mitsubishi-4g63t', 'bmw-s54b32', 'gm-ls3', 'ford-5.0-coyote', 'ferrari-f136', 'renault-f4rt']) {
+  for (const id of [
+    'toyota-2jz-gte', 'toyota-g16e-gts', 'nissan-rb26dett', 'mitsubishi-4g63t',
+    'mitsubishi-6g74', 'bmw-s54b32', 'gm-ls3', 'ford-5.0-coyote', 'ford-yb-cosworth',
+    'ferrari-f136', 'renault-f4rt'
+  ]) {
     assert.ok(engines[id], `missing ${id}`);
   }
   assert.ok(Object.values(inductionKits).filter(({ type }) => type === 'turbo').length >= 8);

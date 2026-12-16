@@ -171,11 +171,11 @@ export function calculateSteeringAngle({
     direction * (1 + toe * 0.4);
 }
 
-export function calculateSurfaceGrip(lateralOffset) {
-  if (!Number.isFinite(lateralOffset)) {
-    throw new RangeError('Surface grip requires a finite lateral offset.');
+export function calculateSurfaceGrip(lateralOffset, roadHalfWidth = 9.25) {
+  if (!Number.isFinite(lateralOffset) || !Number.isFinite(roadHalfWidth) || roadHalfWidth <= 0) {
+    throw new RangeError('Surface grip requires a finite offset and positive road half-width.');
   }
-  const transition = Math.max(0, Math.min(1, (Math.abs(lateralOffset) - 8.5) / 4.5));
+  const transition = Math.max(0, Math.min(1, (Math.abs(lateralOffset) - (roadHalfWidth - 0.75)) / 4.5));
   const smoothTransition = transition ** 2 * (3 - 2 * transition);
   return 1 - smoothTransition * 0.45;
 }

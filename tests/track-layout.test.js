@@ -44,7 +44,14 @@ test('every selectable spline track closes without crossing itself and starts in
 
 test('custom tracks have different lengths and handling profiles', () => {
   const values = Object.values(tracks);
-  assert.equal(values.length, 8);
+  assert.equal(values.length, 14);
   assert.equal(new Set(values.map(({ length }) => length)).size, values.length);
   assert.equal(new Set(values.map(({ banking }) => banking)).size, values.length);
+  for (const id of [
+    'rallycross', 'raid', 'haruna-uphill', 'haruna-downhill', 'irohazaka', 'hakone'
+  ]) {
+    assert.ok(tracks[id].category, `${id} needs a track category`);
+    assert.ok(tracks[id].roadWidth > 0, `${id} needs a road width`);
+    assert.ok(tracks[id].surfaceGrip > 0 && tracks[id].surfaceGrip <= 1, `${id} needs valid surface grip`);
+  }
 });

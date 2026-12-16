@@ -343,9 +343,11 @@ const selectedTrackId = tracks[storedTrackId] ? storedTrackId : 'nordschleife';
 const selectedTrack = tracks[selectedTrackId];
 trackSelect.value = selectedTrackId;
 trackLengthElement.textContent = `${(selectedTrack.length / 1000).toFixed(1)} KM`;
-trackTurnsElement.textContent = selectedTrackId === 'nordschleife' ? '73 TURNS' : 'CUSTOM LAYOUT';
+trackTurnsElement.textContent = selectedTrackId === 'nordschleife' ? '73 TURNS' : selectedTrack.category ?? 'CUSTOM LAYOUT';
 document.querySelector('#track-stamp-name').innerHTML = `${selectedTrack.name.toUpperCase()}<br />${selectedTrack.length / 1000} KM`;
-document.querySelector('#track-stamp-length').textContent = selectedTrackId === 'nordschleife' ? 'EST. 1927' : 'CUSTOM CIRCUIT';
+document.querySelector('#track-stamp-length').textContent = selectedTrackId === 'nordschleife'
+  ? 'EST. 1927'
+  : selectedTrack.category ? `${selectedTrack.category} · ORIGINAL LAYOUT` : 'CUSTOM CIRCUIT';
 const pathCurve = new THREE.CatmullRomCurve3(selectedTrack.controlPoints.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'catmullrom', 0.18);
 const samples = 1600;
 const spacedPath = pathCurve.getSpacedPoints(samples);
@@ -440,19 +442,38 @@ function makeStrip(width, heightOffset, material, options = {}) {
 
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(24000, 24000),
-  new THREE.MeshStandardMaterial({ color: 0x3e603d, roughness: 1 })
+  new THREE.MeshStandardMaterial({ color: selectedTrack.groundColor ?? 0x3e603d, roughness: 1 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -28;
 ground.receiveShadow = true;
 scene.add(ground);
 
-makeStrip(170, -0.85, new THREE.MeshStandardMaterial({ color: 0x466344, roughness: 1, side: THREE.DoubleSide }));
-makeStrip(35, -0.02, new THREE.MeshStandardMaterial({ color: 0x5e7650, roughness: 1, side: THREE.DoubleSide }));
-makeStrip(18.5, 0.025, new THREE.MeshStandardMaterial({ color: 0x777a76, roughness: 0.92, side: THREE.DoubleSide }));
+const roadHalfWidth = (selectedTrack.roadWidth ?? 18.5) / 2;
+const trackSurface = selectedTrack.surface ?? 'asphalt';
+const shoulderMaterial = new THREE.MeshStandardMaterial({
+  color: selectedTrack.shoulderColor ?? 0x5e7650,
+  roughness: 1,
+  side: THREE.DoubleSide
+});
+makeStrip(170, -0.85, new THREE.MeshStandardMaterial({ color: selectedTrack.groundColor ?? 0x466344, roughness: 1, side: THREE.DoubleSide }));
+makeStrip(35, -0.02, shoulderMaterial);
+makeStrip(roadHalfWidth * 2, 0.025, new THREE.MeshStandardMaterial({
+  color: selectedTrack.roadColor ?? 0x777a76,
+  roughness: trackSurface === 'asphalt' ? 0.92 : 1,
+  side: THREE.DoubleSide
+}));
 
-const kerbMatRed = new THREE.MeshStandardMaterial({ color: 0xc13e35, roughness: 0.75, side: THREE.DoubleSide });
-const kerbMatWhite = new THREE.MeshStandardMaterial({ color: 0xe7e4dc, roughness: 0.75, side: THREE.DoubleSide });
+const kerbMatRed = new THREE.MeshStandardMaterial({
+  color: trackSurface === 'asphalt' ? 0xc13e35 : 0x9a7850,
+  roughness: 0.75,
+  side: THREE.DoubleSide
+});
+const kerbMatWhite = new THREE.MeshStandardMaterial({
+  color: trackSurface === 'asphalt' ? 0xe7e4dc : 0xb0a17e,
+  roughness: 0.75,
+  side: THREE.DoubleSide
+});
 const kerbWidth = 0.85;
 const kerbBuffers = new Map([
   [kerbMatRed, { positions: [], indices: [] }],
@@ -462,7 +483,7 @@ for (let i = 0; i < samples; i += 4) {
   const stripe = Math.floor(i / 4) % 2 === 0;
   const material = stripe ? kerbMatRed : kerbMatWhite;
   for (const sign of [-1, 1]) {
-    const center = sign * 9.55;
+    const center = sign * (roadHalfWidth + 0.3);
     const buffer = kerbBuffers.get(material);
     const vertexOffset = buffer.positions.length / 3;
     for (const [offsetIndex, lateral] of [[i, center - kerbWidth / 2], [i, center + kerbWidth / 2], [Math.min(i + 4, samples), center - kerbWidth / 2], [Math.min(i + 4, samples), center + kerbWidth / 2]]) {
@@ -507,9 +528,10 @@ for (let i = 0; i < samples; i += 3) {
   const basis = new THREE.Matrix4().makeBasis(normal.clone().negate(), up, tangent);
   transform.quaternion.setFromRotationMatrix(basis);
   for (const sign of [-1, 1]) {
-    const x = point.x + normal.x * sign * 12.5;
-    const offsetY = point.y + normal.y * sign * 12.5;
-    const z = point.z + normal.z * sign * 12.5;
+    const barrierOffset = roadHalfWidth + 3.25;
+    const x = point.x + normal.x * sign * barrierOffset;
+    const offsetY = point.y + normal.y * sign * barrierOffset;
+    const z = point.z + normal.z * sign * barrierOffset;
     transform.position.set(x, offsetY + up.y * 0.48, z + up.z * 0.48);
     transform.position.x += up.x * 0.48;
     transform.updateMatrix();
@@ -1531,9 +1553,11 @@ function updateRaceSetup() {
   } else {
     const track = tracks[trackSelect.value] ?? selectedTrack;
     trackLengthElement.textContent = `${(track.length / 1000).toFixed(1)} KM`;
-    trackTurnsElement.textContent = trackSelect.value === 'nordschleife' ? '73 TURNS' : 'CUSTOM LAYOUT';
+    trackTurnsElement.textContent = trackSelect.value === 'nordschleife' ? '73 TURNS' : track.category ?? 'CUSTOM LAYOUT';
     document.querySelector('#track-stamp-name').innerHTML = `${track.name.toUpperCase()}<br />${(track.length / 1000).toFixed(1)} KM`;
-    document.querySelector('#track-stamp-length').textContent = trackSelect.value === 'nordschleife' ? 'EST. 1927' : 'CUSTOM CIRCUIT';
+    document.querySelector('#track-stamp-length').textContent = trackSelect.value === 'nordschleife'
+      ? 'EST. 1927'
+      : track.category ? `${track.category} · ORIGINAL LAYOUT` : 'CUSTOM CIRCUIT';
   }
 }
 
@@ -2381,8 +2405,8 @@ function update(dt) {
 
     const normalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
     const sideOffset = ((playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z) / normalLength;
-    const surfaceGrip = calculateSurfaceGrip(sideOffset);
-    const onRoad = Math.abs(sideOffset) < 9.25;
+    const surfaceGrip = calculateSurfaceGrip(sideOffset, roadHalfWidth) * (selectedTrack.surfaceGrip ?? 1);
+    const onRoad = Math.abs(sideOffset) < roadHalfWidth;
     const speedBeforeUpdate = speed;
     const speedMagnitude = Math.abs(speed);
     const induction = inductionKits[activeGarageCar.inductionKit];
@@ -2533,7 +2557,7 @@ function update(dt) {
     const updatedNormalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
     const updatedSideOffset = ((playerPosition.x - point.point.x) * point.normal.x + (playerPosition.z - point.point.z) * point.normal.z) / updatedNormalLength;
     const roadEdge = Math.abs(updatedSideOffset);
-    const hitBarrier = roadEdge > 11.4 && forwardSpeed > 8;
+    const hitBarrier = roadEdge > roadHalfWidth + 2.15 && forwardSpeed > 8;
     if (hitBarrier && !crashContact) {
       speed *= 0.62;
       lateralVelocity *= 0.35;
@@ -2541,7 +2565,7 @@ function update(dt) {
       showToast('BARRIER IMPACT · CAR DAMAGED');
     }
     crashContact = hitBarrier;
-    if (roadEdge > 9.25) {
+    if (roadEdge > roadHalfWidth) {
       const damagePerSecond = hitBarrier
         ? Math.max(0, Math.abs(speed) - 8) * 0.13
         : Math.max(0, Math.abs(speed) - 14) * 0.035;

@@ -49,8 +49,10 @@ test('off-track tire grip fades progressively without removing steering authorit
   const roadGrip = calculateSurfaceGrip(0);
   const edgeGrip = calculateSurfaceGrip(9.25);
   const offTrackGrip = calculateSurfaceGrip(15);
+  const narrowRoadShoulderGrip = calculateSurfaceGrip(6, 4.75);
   assert.equal(roadGrip, 1);
   assert.ok(edgeGrip < roadGrip && edgeGrip > offTrackGrip);
+  assert.ok(narrowRoadShoulderGrip < 1, 'narrow roads fade grip outside their road edges');
   assert.ok(offTrackGrip >= 0.55);
   assert.ok(steering({ speed: 25 }) > 0, 'steering remains available off the road');
 });
