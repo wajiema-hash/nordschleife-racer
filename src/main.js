@@ -1504,7 +1504,7 @@ function installationLabel(engineId, inductionKitId, cost, carState = activeGara
 }
 
 function populatePowertrainOptions() {
-  const regionOrder = ['Japan', 'United States', 'Germany', 'Italy', 'France', 'United Kingdom', 'Sweden', 'Generic'];
+  const regionOrder = ['Japan', 'United States', 'Germany', 'Italy', 'France', 'United Kingdom', 'Sweden', 'Russia', 'Generic'];
   engineSelect.replaceChildren(...regionOrder.map((region) => {
     const group = document.createElement('optgroup');
     group.label = region;

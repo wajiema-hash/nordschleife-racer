@@ -10,14 +10,32 @@ import {
 } from '../src/powertrain-catalog.js';
 
 test('powertrain catalog contains broad regional engine and forced-induction choices', () => {
-  assert.ok(Object.keys(engines).length >= 80);
+  assert.equal(Object.keys(engines).length, 129);
+  assert.equal(Object.values(engines).filter(({ id }) => id).length, 120);
+  assert.equal(Object.values(engines).filter(({ id }) => !id).length, 9);
   for (const id of [
     'toyota-2jz-gte', 'toyota-g16e-gts', 'nissan-rb26dett', 'mitsubishi-4g63t',
     'mitsubishi-6g74', 'bmw-s54b32', 'gm-ls3', 'ford-5.0-coyote', 'ford-yb-cosworth',
-    'ferrari-f136', 'renault-f4rt'
+    'ferrari-f136', 'renault-f4rt', 'vw-vr6-2.8', 'audi-5.0-v10tt', 'mclaren-m838t',
+    'cosworth-v12'
   ]) {
     assert.ok(engines[id], `missing ${id}`);
   }
+  for (const id of [
+    'koenigsegg-tfg-2.0-i3', 'koenigsegg-5.0-v8-agera', 'koenigsegg-5.0-v8-jesko',
+    'bugatti-w16-8.0-veyron', 'bugatti-w16-8.0-chiron', 'bugatti-w16-8.0-ss300',
+    'vw-ea888-gen3', 'vw-ea888-evo4', 'vw-vr6-3.6-fsi', 'vw-w8-4.0', 'vw-w12-6.0',
+    'vaz-2106-1.6', 'vaz-21126-1.6', 'vaz-21179-1.8', 'zmz-406-2.3', 'zmz-405-2.5',
+    'zmz-409-2.7', 'gaz-53-4.25-v8', 'zil-130-6.0-v8', 'bmw-s58-3.0', 'bmw-s63-4.4',
+    'toyota-v35a-3.4', 'honda-k20c1-2.0', 'subaru-fa24f-2.4', 'nissan-vr30ddtt-3.0',
+    'porsche-ma1-4.0-gt3', 'gm-lt2-6.2', 'ford-3.5-ecoboost', 'audi-ea839-2.9'
+  ]) {
+    assert.ok(engines[id], `missing new engine ${id}`);
+  }
+  assert.equal(engines['koenigsegg-tfg-2.0-i3'].origin, 'Sweden');
+  assert.equal(engines['bugatti-w16-8.0-chiron'].layout, 'W16');
+  assert.equal(engines['vw-ea888-evo4'].origin, 'Germany');
+  assert.equal(engines['zmz-406-2.3'].origin, 'Russia');
   assert.ok(Object.values(inductionKits).filter(({ type }) => type === 'turbo').length >= 8);
   assert.ok(Object.values(inductionKits).filter(({ type }) => type === 'supercharger').length >= 8);
   assert.ok(Object.values(nitrousKits).length >= 5);
@@ -31,6 +49,7 @@ test('powertrain catalog contains broad regional engine and forced-induction cho
   for (const [id, engine] of Object.entries(engines)) {
     assert.ok(engine.safePower >= engine.power, `${id} has an invalid internal-limit estimate`);
     assert.ok(engine.mass > 0 && engine.cost >= 0, `${id} has invalid mass or cost`);
+    assert.ok(Number.isFinite(engine.safeBoostPsi) && engine.safeBoostPsi >= 0, `${id} has invalid boost reference`);
   }
 });
 
