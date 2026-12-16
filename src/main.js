@@ -8,7 +8,13 @@ import { createDragRaceState, stepDragRace } from './drag-logic.js';
 import { parseDragRecords, recordDragTime } from './race-records.js';
 import { NOS_CAPACITY_SECONDS, NOS_KIT_COST, consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
 import { createTransmission, gearSpeedLimit, gearboxTypes } from './transmission.js';
-import { calculateRearAxleForces, calculateSteeringAngle, calculateSurfaceGrip } from './handling.js';
+import {
+  calculateAxleForces,
+  calculateDrivetrainSplit,
+  calculatePowerLimitedDriveForce,
+  calculateSteeringAngle,
+  calculateSurfaceGrip
+} from './handling.js';
 
 const canvas = document.querySelector('#game');
 const mapCanvas = document.querySelector('#minimap');
@@ -841,7 +847,11 @@ const tuneSpecs = [
   { group: 'Suspension', key: 'rideHeight', label: 'Ride height', min: 60, max: 140, step: 1, value: 100, unit: ' mm' },
   { group: 'Suspension', key: 'camber', label: 'Wheel camber', min: -4, max: 0, step: 0.1, value: -1.5, unit: '°' },
   { group: 'Suspension', key: 'toe', label: 'Wheel toe', min: -0.3, max: 0.3, step: 0.05, value: 0, unit: '°' },
-  { group: 'Drivetrain', key: 'diffLock', label: 'Differential lock', min: 0, max: 100, step: 1, value: 35, unit: '%' },
+  { group: 'Drivetrain', key: 'driveLayout', label: 'Driven wheels', min: 0, max: 3, step: 1, value: 0, options: ['RWD', 'FWD', 'AWD 50:50', 'AWD 40:60'] },
+  { group: 'Drivetrain', key: 'frontDiffType', label: 'Front differential type', min: 0, max: 3, step: 1, value: 0, options: ['Open', 'Clutch LSD', 'Torsen LSD', 'Welded'] },
+  { group: 'Drivetrain', key: 'frontDiffLock', label: 'Front LSD lock', min: 0, max: 100, step: 1, value: 35, unit: '%' },
+  { group: 'Drivetrain', key: 'rearDiffType', label: 'Rear differential type', min: 0, max: 3, step: 1, value: 1, options: ['Open', 'Clutch LSD', 'Torsen LSD', 'Welded'] },
+  { group: 'Drivetrain', key: 'rearDiffLock', label: 'Rear LSD lock', min: 0, max: 100, step: 1, value: 35, unit: '%' },
   { group: 'Drivetrain', key: 'finalDrive', label: 'Final drive ratio', min: 0.75, max: 1.3, step: 0.01, value: 1, unit: '×' },
   { group: 'Drivetrain', key: 'gearSpacing', label: 'Gear spacing', min: 0.8, max: 1.2, step: 0.01, value: 1, unit: '×' },
   { group: 'Drivetrain', key: 'clutchCapacity', label: 'Clutch capacity', min: 250, max: 900, step: 25, value: 550, unit: ' Nm' },
@@ -856,7 +866,13 @@ const defaultTune = Object.fromEntries(tuneSpecs.map(({ key, value }) => [key, v
 
 function normalizeTune(savedTune = {}, factoryTune = defaultTune) {
   return Object.fromEntries(tuneSpecs.map((spec) => {
-    const raw = Number(savedTune?.[spec.key] ?? factoryTune?.[spec.key] ?? spec.value);
+    const legacyRearLock = savedTune?.diffLock ?? factoryTune?.diffLock;
+    const raw = Number(
+      savedTune?.[spec.key] ??
+      (spec.key === 'rearDiffLock' ? legacyRearLock : undefined) ??
+      factoryTune?.[spec.key] ??
+      spec.value
+    );
     const value = Number.isFinite(raw) ? THREE.MathUtils.clamp(raw, spec.min, spec.max) : spec.value;
     const steps = Math.round((value - spec.min) / spec.step);
     return [spec.key, Number((spec.min + steps * spec.step).toFixed(4))];
@@ -917,8 +933,8 @@ function createTuningControls() {
     label.className = 'tune-control';
     const heading = document.createElement('span');
     heading.textContent = spec.label;
-    if (spec.key === 'diffLock') {
-      heading.title = '0% is open: independent wheel speeds, drive limited by the lower-grip tire. 100% is locked: wheel-speed coupling, more drive sharing, and added tire scrub.';
+    if (spec.key === 'frontDiffType' || spec.key === 'rearDiffType') {
+      heading.title = 'Open: smooth and predictable but limited by the lower-grip tire. Clutch LSD: adjustable lock and torque transfer. Torsen LSD: progressive torque bias. Welded: fixed coupling with extra tire scrub in tight turns.';
     }
     const output = document.createElement('output');
     output.dataset.tuneOutput = spec.key;
@@ -929,7 +945,7 @@ function createTuningControls() {
     input.step = String(spec.step);
     input.dataset.tuneInput = spec.key;
     input.setAttribute('aria-label', spec.label);
-    if (spec.key === 'diffLock') {
+    if (spec.key === 'frontDiffType' || spec.key === 'rearDiffType') {
       input.title = heading.title;
       input.setAttribute('aria-description', heading.title);
     }
@@ -966,6 +982,15 @@ function previewTune() {
       const input = tuningPanel.querySelector(`[data-tune-input="${spec.key}"]`);
       input.disabled = activeGarageCar.induction === 'na';
       output.value += input.disabled ? ' · INDUCTION REQUIRED' : '';
+    }
+    if (spec.key === 'frontDiffLock' || spec.key === 'rearDiffLock') {
+      const axle = spec.key === 'frontDiffLock' ? 'front' : 'rear';
+      const differentialType = ['open', 'clutch-lsd', 'torsen', 'welded'][
+        requested[`${axle}DiffType`]
+      ];
+      const input = tuningPanel.querySelector(`[data-tune-input="${spec.key}"]`);
+      input.disabled = !['clutch-lsd', 'torsen'].includes(differentialType);
+      if (input.disabled) output.value += differentialType === 'open' ? ' · OPEN' : ' · FIXED';
     }
   }
   for (const input of tuningPanel.querySelectorAll('[data-gear-ratio]')) {
@@ -1108,7 +1133,7 @@ function calculateVehicleStats(carState, tune = carState.tune, transmission = ca
     maxSpeed: base.maxSpeed * Math.sqrt(powerRatio) * (1.15 - tune.finalDrive * 0.15) *
       (0.95 + tune.gearSpacing * 0.05) * (1 - aeroDrag) * topGearMultiplier,
     acceleration: base.acceleration * powerRatio * base.mass / mass * tune.finalDrive *
-      (1.3 - tune.gearSpacing * 0.3) * (1 + tune.diffLock * 0.00015) * clutchGrip *
+      (1.3 - tune.gearSpacing * 0.3) * clutchGrip *
       firstGearMultiplier * gearboxResponse,
     braking: base.braking * Math.sqrt(base.mass / mass) * brakeEfficiency * brakePadMultiplier * tune.brakePressure / 100,
     maxLateralG: base.maxLateralG * (0.72 + carState.condition * 0.0028) *
@@ -1905,12 +1930,16 @@ function update(dt) {
     if (engineTemperature > 120) applyDamage((engineTemperature - 120) * 0.00035 * dt);
     const aeroDrag = (activeGarageCar.tune.frontDownforce + activeGarageCar.tune.rearDownforce) * 0.00025 +
       Math.max(0, activeGarageCar.tune.wingAngle) * 0.001;
-    const drag = 0.12 + speedMagnitude * speedMagnitude * vehicle.acceleration / (vehicle.maxSpeed * vehicle.maxSpeed) * (1 + aeroDrag) * (onRoad ? 1 : 3.5);
+    const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
+    const drag = 0.12 + vehicle.power * 745.7 * 0.86 /
+      (vehicle.mass * Math.max(vehicle.maxSpeed, 1)) *
+      (speedMagnitude / Math.max(vehicle.maxSpeed, 1)) ** 2 *
+      (1 + aeroDrag) * (onRoad ? 1 : 3.5);
     let driveDemand = 0;
-    if (throttle !== 0 && speed !== 0 && Math.sign(throttle) !== Math.sign(speed)) {
-      speed = Math.sign(speed) * Math.max(0, speedMagnitude - vehicle.braking * dt);
-    } else if (throttle !== 0) {
-      const reverseFactor = speed < 0 ? 0.52 : 1;
+    const oppositeThrottle = throttle !== 0 && speedBeforeUpdate !== 0 &&
+      Math.sign(throttle) !== Math.sign(speedBeforeUpdate);
+    if (throttle !== 0 && !oppositeThrottle) {
+      const reverseFactor = speedBeforeUpdate < 0 ? 0.52 : 1;
       const transmission = activeGarageCar.transmission;
       const gearbox = gearboxTypes[transmission.type];
       const gearRatio = transmission.ratios[Math.min(currentGear - 1, transmission.ratios.length - 1)];
@@ -1919,10 +1948,76 @@ function update(dt) {
         : gearRatio / transmission.ratios[0];
       driveDemand = Math.abs(throttle) * vehicle.mass * vehicle.acceleration * reverseFactor *
         powerDelivery * gearMultiplier * (nosActive ? 1.45 : 1);
-      speed += throttle * vehicle.acceleration * reverseFactor * powerDelivery *
-        gearMultiplier * (nosActive ? 1.45 : 1) * dt;
     }
-    const grade = Math.atan2(point.tangent.y, Math.hypot(point.tangent.x, point.tangent.z));
+    const forwardSpeed = Math.abs(speedBeforeUpdate);
+    const direction = speedBeforeUpdate < 0 ? -1 : 1;
+    const steeringAngle = calculateSteeringAngle({
+      input: steer,
+      steeringLock: vehicle.steeringLock,
+      speed: forwardSpeed,
+      maxLateralG: vehicle.maxLateralG,
+      direction,
+      toe: activeGarageCar.tune.toe
+    });
+    const frontAxle = 1.18;
+    const rearAxle = 1.52;
+    const yawInertia = vehicle.mass * 2.55;
+    const brakingDemand = braking ? 0.88 : oppositeThrottle ? 0.48 : 0;
+    const bankAngle = point.bankAngle;
+    const bankedLoad = 9.81 * Math.cos(bankAngle) +
+      Math.abs(speedBeforeUpdate * yawRate) * Math.sin(Math.abs(bankAngle));
+    const tireForceLimit = vehicle.mass * bankedLoad * vehicle.maxLateralG * surfaceGrip *
+      Math.sqrt(1 - brakingDemand ** 2);
+    const aeroSpeed = (forwardSpeed / Math.max(vehicle.maxSpeed, 1)) ** 2;
+    const frontForceLimit = tireForceLimit * vehicle.frontWeight * (1 + vehicle.aeroBalance * 0.55) *
+      (1 + activeGarageCar.tune.frontDownforce * aeroSpeed * 0.001);
+    const rearForceLimit = tireForceLimit * (1 - vehicle.frontWeight) * (1 - vehicle.aeroBalance * 0.55) *
+      (1 + activeGarageCar.tune.rearDownforce * aeroSpeed * 0.001);
+    const corneringStiffness = tireForceLimit / 0.12;
+    const carProfile = modelProfiles[vehicles[activeGarageCar.id].model] ?? modelProfiles['911'];
+    const trackWidth = carProfile.track * 1.45 / 1.08;
+    const layout = ['rwd', 'fwd', 'awd', 'awd-rear'][activeGarageCar.tune.driveLayout];
+    const driveSplit = calculateDrivetrainSplit(layout);
+    const forceLimitedDemand = calculatePowerLimitedDriveForce({
+      powerHp: vehicle.power * (nosActive ? 1.45 : 1),
+      speed: forwardSpeed,
+      requestedForce: driveDemand,
+      tireForceLimit: frontForceLimit * driveSplit.front + rearForceLimit * driveSplit.rear
+    });
+    const frontAxleForces = calculateAxleForces({
+      axle: 'front',
+      lateralVelocity,
+      forwardSpeed,
+      yawRate,
+      axlePosition: frontAxle,
+      trackWidth,
+      axleForceLimit: frontForceLimit,
+      corneringStiffness,
+      steeringAngle: forwardSpeed > 2 ? steeringAngle : 0,
+      diffType: ['open', 'clutch-lsd', 'torsen', 'welded'][activeGarageCar.tune.frontDiffType],
+      diffLock: activeGarageCar.tune.frontDiffLock,
+      driveDemand: forceLimitedDemand * driveSplit.front,
+      handbrakeGrip: 1
+    });
+    const rearAxleForces = calculateAxleForces({
+      axle: 'rear',
+      lateralVelocity,
+      forwardSpeed,
+      yawRate,
+      axlePosition: rearAxle,
+      trackWidth,
+      axleForceLimit: rearForceLimit,
+      corneringStiffness,
+      diffType: ['open', 'clutch-lsd', 'torsen', 'welded'][activeGarageCar.tune.rearDiffType],
+      diffLock: activeGarageCar.tune.rearDiffLock,
+      driveDemand: forceLimitedDemand * driveSplit.rear,
+      handbrakeGrip: braking ? 0.35 : 1
+    });
+    const deliveredDriveForce = frontAxleForces.longitudinalForce + rearAxleForces.longitudinalForce;
+    if (driveDemand > 0) speed += Math.sign(throttle) * deliveredDriveForce / vehicle.mass * dt;
+    if (oppositeThrottle && speed !== 0) {
+      speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - vehicle.braking * dt);
+    }
     speed += -9.81 * Math.sin(grade) * (speed < 0 ? -1 : 1) * dt;
     speed -= Math.sign(speed) * drag * dt;
     if (braking && speed !== 0) speed = Math.sign(speed) * Math.max(0, Math.abs(speed) - vehicle.braking * 1.55 * dt);
@@ -1933,60 +2028,16 @@ function update(dt) {
     );
     longitudinalAcceleration = dt > 0 ? (speed - speedBeforeUpdate) / dt : 0;
 
-    const forwardSpeed = Math.abs(speed);
-    const direction = speed < 0 ? -1 : 1;
-    const steeringAngle = calculateSteeringAngle({
-      input: steer,
-      steeringLock: vehicle.steeringLock,
-      speed: forwardSpeed,
-      maxLateralG: vehicle.maxLateralG,
-      direction,
-      toe: activeGarageCar.tune.toe
-    });
-    if (forwardSpeed > 2) {
-      const frontAxle = 1.18;
-      const rearAxle = 1.52;
-      const yawInertia = vehicle.mass * 2.55;
-      const brakingDemand = braking ? 0.88 : throttle < 0 && speedBeforeUpdate > 8 ? 0.48 : 0;
-      const bankAngle = point.bankAngle;
-      const bankedLoad = 9.81 * Math.cos(bankAngle) + Math.abs(speed * yawRate) * Math.sin(Math.abs(bankAngle));
-      const tireForceLimit = vehicle.mass * bankedLoad * vehicle.maxLateralG * surfaceGrip * Math.sqrt(1 - brakingDemand ** 2);
-      const aeroSpeed = (forwardSpeed / vehicle.maxSpeed) ** 2;
-      const frontForceLimit = tireForceLimit * vehicle.frontWeight * (1 + vehicle.aeroBalance * 0.55) *
-        (1 + activeGarageCar.tune.frontDownforce * aeroSpeed * 0.001);
-      const rearForceLimit = tireForceLimit * (1 - vehicle.frontWeight) * (1 - vehicle.aeroBalance * 0.55) *
-        (1 + activeGarageCar.tune.rearDownforce * aeroSpeed * 0.001);
-      const corneringStiffness = tireForceLimit / 0.12;
-      const frontSlip = steeringAngle - Math.atan2(lateralVelocity + frontAxle * yawRate, forwardSpeed);
-      const frontForce = THREE.MathUtils.clamp(frontSlip * corneringStiffness, -frontForceLimit, frontForceLimit);
-      const carProfile = modelProfiles[vehicles[activeGarageCar.id].model] ?? modelProfiles['911'];
-      const rearAxleForces = calculateRearAxleForces({
-        lateralVelocity,
-        forwardSpeed,
-        yawRate,
-        rearAxle,
-        trackWidth: carProfile.track * 1.45 / 1.08,
-        rearForceLimit,
-        corneringStiffness,
-        diffLock: activeGarageCar.tune.diffLock,
-        driveDemand,
-        handbrakeGrip: braking ? 0.35 : 1
-      });
-      if (driveDemand > 0) {
-        const deliveredDriveForce = Math.max(0, rearAxleForces.longitudinalForce);
-        const lostDriveForce = Math.max(0, driveDemand - deliveredDriveForce);
-        speed -= Math.sign(throttle) * lostDriveForce / vehicle.mass * dt;
-        longitudinalAcceleration = (speed - speedBeforeUpdate) / dt;
-      }
+    if (forwardSpeed > 0.5) {
       const bankGravity = Math.sign(point.curvature) * 9.81 * Math.sin(Math.abs(bankAngle));
-      lateralAcceleration = (frontForce * Math.cos(steeringAngle) + rearAxleForces.lateralForce) / vehicle.mass -
-        speed * yawRate + bankGravity;
-      const yawAcceleration = (frontAxle * frontForce * Math.cos(steeringAngle) -
-        rearAxle * rearAxleForces.lateralForce + rearAxleForces.differentialYawMoment) / yawInertia;
+      lateralAcceleration = (frontAxleForces.lateralForce * Math.cos(steeringAngle) +
+        rearAxleForces.lateralForce) / vehicle.mass - speedBeforeUpdate * yawRate + bankGravity;
+      const yawAcceleration = (frontAxle * frontAxleForces.lateralForce * Math.cos(steeringAngle) -
+        rearAxle * rearAxleForces.lateralForce) / yawInertia;
       lateralVelocity = THREE.MathUtils.clamp(lateralVelocity + lateralAcceleration * dt, -30, 30);
       yawRate += yawAcceleration * dt;
       yawRate *= Math.exp(-dt * (0.22 + forwardSpeed * 0.008) * (0.65 + activeGarageCar.tune.damper / 100 * 0.7));
-      const yawLimit = vehicle.maxLateralG * 9.81 * surfaceGrip / forwardSpeed;
+      const yawLimit = vehicle.maxLateralG * 9.81 * surfaceGrip / Math.max(forwardSpeed, 2);
       yawRate = THREE.MathUtils.clamp(yawRate, -yawLimit, yawLimit);
     } else {
       lateralAcceleration = -lateralVelocity * 5;

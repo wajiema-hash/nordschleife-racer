@@ -1,3 +1,154 @@
+const differentialTypes = new Set(['open', 'clutch-lsd', 'torsen', 'welded']);
+
+export function calculateDrivetrainSplit(layout) {
+  const splits = {
+    rwd: { front: 0, rear: 1 },
+    fwd: { front: 1, rear: 0 },
+    awd: { front: 0.5, rear: 0.5 },
+    'awd-rear': { front: 0.4, rear: 0.6 }
+  };
+  const split = splits[layout];
+  if (!split) throw new RangeError('Drivetrain layout must be RWD, FWD, AWD, or rear-biased AWD.');
+  return split;
+}
+
+export function calculatePowerLimitedDriveForce({
+  powerHp,
+  speed,
+  requestedForce,
+  tireForceLimit,
+  drivetrainEfficiency = 0.86
+}) {
+  const values = [powerHp, speed, requestedForce, tireForceLimit, drivetrainEfficiency];
+  if (!values.every(Number.isFinite) || powerHp < 0 || speed < 0 || requestedForce < 0 ||
+      tireForceLimit < 0 || drivetrainEfficiency < 0 || drivetrainEfficiency > 1) {
+    throw new RangeError('Drive force requires finite, non-negative power, speed, and force values.');
+  }
+  const powerLimitedForce = powerHp * 745.7 * drivetrainEfficiency / Math.max(speed, 5);
+  return Math.min(requestedForce, tireForceLimit, powerLimitedForce);
+}
+
+function allocateOpenDifferential(demand, capacities) {
+  const perWheelDemand = demand / 2;
+  return capacities.map((capacity) => Math.min(perWheelDemand, capacity));
+}
+
+function allocateLimitedSlipDifferential(demand, capacities, torqueBiasRatio) {
+  const lowIndex = capacities[0] <= capacities[1] ? 0 : 1;
+  const highIndex = 1 - lowIndex;
+  const lowCapacity = capacities[lowIndex];
+  const highCapacity = capacities[highIndex];
+  const total = Math.min(demand, lowCapacity + highCapacity, lowCapacity * (1 + torqueBiasRatio));
+  let lowForce = Math.min(lowCapacity, total / (1 + torqueBiasRatio));
+  let highForce = Math.min(highCapacity, total - lowForce);
+  if (lowForce + highForce < total) {
+    lowForce += Math.min(lowCapacity - lowForce, total - lowForce - highForce);
+  }
+  const forces = [0, 0];
+  forces[lowIndex] = lowForce;
+  forces[highIndex] = highForce;
+  return forces;
+}
+
+export function calculateAxleForces({
+  axle,
+  lateralVelocity,
+  forwardSpeed,
+  yawRate,
+  axlePosition,
+  trackWidth,
+  axleForceLimit,
+  corneringStiffness,
+  steeringAngle = 0,
+  diffType = 'open',
+  diffLock = 0,
+  driveDemand = 0,
+  handbrakeGrip = 1
+}) {
+  const values = [
+    lateralVelocity, forwardSpeed, yawRate, axlePosition, trackWidth,
+    axleForceLimit, corneringStiffness, steeringAngle, diffLock, driveDemand, handbrakeGrip
+  ];
+  if (!values.every(Number.isFinite) || !['front', 'rear'].includes(axle) ||
+      !differentialTypes.has(diffType) || forwardSpeed < 0 || axlePosition < 0 ||
+      trackWidth <= 0 || axleForceLimit < 0 || corneringStiffness < 0 ||
+      driveDemand < 0 || handbrakeGrip < 0 || handbrakeGrip > 1) {
+    throw new RangeError('Axle forces require a valid axle, differential, and finite tire and geometry limits.');
+  }
+
+  const lockSetting = Math.max(0, Math.min(1, diffLock / 100));
+  const coupling = diffType === 'open' ? 0
+    : diffType === 'welded' ? 1
+      : diffType === 'torsen' ? 0.2 + lockSetting * 0.8
+        : lockSetting;
+  const halfTrack = trackWidth / 2;
+  const lateralAcceleration = Math.abs(forwardSpeed * yawRate);
+  const loadTransfer = Math.min(0.28, lateralAcceleration / 9.81 * 0.14);
+  const outerSide = yawRate >= 0 ? 1 : -1;
+  const wheelLoadShares = [-1, 1].map((side) =>
+    0.5 + (side === outerSide ? loadTransfer : -loadTransfer)
+  );
+  const normalizedShares = wheelLoadShares.map((share) => share ** 0.9);
+  const shareTotal = normalizedShares[0] + normalizedShares[1];
+  const wheelLimits = normalizedShares.map((share) =>
+    axleForceLimit * handbrakeGrip * share / shareTotal
+  );
+
+  const localLateralVelocity = axle === 'front'
+    ? lateralVelocity + axlePosition * yawRate
+    : lateralVelocity - axlePosition * yawRate;
+  const slipAngle = (axle === 'front' ? steeringAngle : 0) -
+    Math.atan2(localLateralVelocity, Math.max(forwardSpeed, 1));
+  const corneringDemand = Math.min(1, Math.abs(localLateralVelocity) / Math.max(forwardSpeed, 3));
+  const powerDemand = axleForceLimit > 0 ? Math.min(1, driveDemand / axleForceLimit) : 0;
+  const scrubCoefficient = diffType === 'welded' ? 0.14
+    : diffType === 'clutch-lsd' ? 0.045
+      : diffType === 'torsen' ? 0.025
+        : 0;
+  const lateralGrip = 1 - Math.min(0.18, scrubCoefficient * coupling * corneringDemand * powerDemand);
+  const wheels = [-1, 1].map((side, index) => {
+    const wheelLimit = wheelLimits[index];
+    const localForwardSpeed = Math.max(0.1, forwardSpeed - side * yawRate * halfTrack);
+    const lateralRequest = slipAngle * corneringStiffness * normalizedShares[index] / shareTotal;
+    const lateralForce = Math.max(
+      -wheelLimit * lateralGrip,
+      Math.min(wheelLimit * lateralGrip, lateralRequest)
+    );
+    const driveCapacity = Math.sqrt(Math.max(0, wheelLimit ** 2 - lateralForce ** 2));
+    return { side, localForwardSpeed, wheelLimit, lateralForce, driveCapacity, longitudinalForce: 0 };
+  });
+
+  const wheelCapacities = wheels.map(({ driveCapacity }) => driveCapacity);
+  const boundedDemand = Math.min(driveDemand, wheelCapacities[0] + wheelCapacities[1]);
+  let wheelDriveForces;
+  if (diffType === 'open') {
+    wheelDriveForces = allocateOpenDifferential(boundedDemand, wheelCapacities);
+  } else {
+    const torqueBiasRatio = diffType === 'welded' ? 100
+      : diffType === 'torsen' ? 1 + coupling * 3.5
+        : 1 + coupling * 2.5;
+    wheelDriveForces = allocateLimitedSlipDifferential(boundedDemand, wheelCapacities, torqueBiasRatio);
+  }
+
+  let lateralForce = 0;
+  let longitudinalForce = 0;
+  for (const [index, wheel] of wheels.entries()) {
+    wheel.longitudinalForce = wheelDriveForces[index];
+    lateralForce += wheel.lateralForce;
+    longitudinalForce += wheel.longitudinalForce;
+  }
+
+  const wheelSpeedCoupling = diffType === 'open' ? 0 : coupling;
+  return {
+    lateralForce,
+    longitudinalForce,
+    differentialYawMoment: 0,
+    wheelSpeedDifference: Math.abs(yawRate) * trackWidth * (1 - wheelSpeedCoupling),
+    lateralGrip,
+    wheels
+  };
+}
+
 export function calculateSteeringAngle({
   input,
   steeringLock,
@@ -27,98 +178,4 @@ export function calculateSurfaceGrip(lateralOffset) {
   const transition = Math.max(0, Math.min(1, (Math.abs(lateralOffset) - 8.5) / 4.5));
   const smoothTransition = transition ** 2 * (3 - 2 * transition);
   return 1 - smoothTransition * 0.45;
-}
-
-export function calculateRearAxleForces({
-  lateralVelocity,
-  forwardSpeed,
-  yawRate,
-  rearAxle,
-  trackWidth,
-  rearForceLimit,
-  corneringStiffness,
-  diffLock,
-  driveDemand,
-  handbrakeGrip = 1
-}) {
-  const values = [
-    lateralVelocity, forwardSpeed, yawRate, rearAxle, trackWidth,
-    rearForceLimit, corneringStiffness, diffLock, driveDemand, handbrakeGrip
-  ];
-  if (!values.every(Number.isFinite) || forwardSpeed < 0 || rearAxle < 0 ||
-      trackWidth <= 0 || rearForceLimit < 0 || corneringStiffness < 0 ||
-      driveDemand < 0 || handbrakeGrip < 0 || handbrakeGrip > 1) {
-    throw new RangeError('Rear axle forces require finite values and valid tire and geometry limits.');
-  }
-
-  const lock = Math.max(0, Math.min(1, diffLock / 100));
-  const halfTrack = trackWidth / 2;
-  // Approximate rear load transfer at 20% of lateral acceleration, capped at 30%.
-  const loadTransfer = Math.min(0.3, Math.abs(forwardSpeed * yawRate) / 9.81 * 0.2);
-  const outerSide = yawRate >= 0 ? -1 : 1;
-  const wheelLoadShares = [-1, 1].map((side) =>
-    0.5 + (side === outerSide ? loadTransfer : -loadTransfer)
-  );
-  const loadAdjustedShares = wheelLoadShares.map((share) => share ** 0.9);
-  const shareTotal = loadAdjustedShares[0] + loadAdjustedShares[1];
-  const wheelLimits = loadAdjustedShares.map((share) =>
-    rearForceLimit * handbrakeGrip * share / shareTotal
-  );
-
-  const wheels = [-1, 1].map((side, index) => {
-    const localForwardSpeed = Math.max(1, forwardSpeed - side * yawRate * halfTrack);
-    const slipAngle = -Math.atan2(lateralVelocity - rearAxle * yawRate, localForwardSpeed);
-    const lateralRequest = Math.max(
-      -wheelLimits[index],
-      Math.min(wheelLimits[index], slipAngle * corneringStiffness)
-    );
-    const speedMismatch = lock * (forwardSpeed - localForwardSpeed);
-    const scrubRequest = speedMismatch / Math.max(forwardSpeed, 5) * corneringStiffness;
-    const scrubForce = Math.max(-wheelLimits[index], Math.min(wheelLimits[index], scrubRequest));
-    return {
-      side,
-      localForwardSpeed,
-      wheelLimit: wheelLimits[index],
-      lateralRequest,
-      scrubForce
-    };
-  });
-
-  const openDriveLimit = 2 * Math.min(wheels[0].wheelLimit, wheels[1].wheelLimit);
-  const lockedDriveLimit = wheels[0].wheelLimit + wheels[1].wheelLimit;
-  const lockedLeftShare = lockedDriveLimit > 0
-    ? wheels[0].wheelLimit / lockedDriveLimit
-    : 0.5;
-  const leftDriveShare = 0.5 + (lockedLeftShare - 0.5) * lock;
-  const rightDriveShare = 1 - leftDriveShare;
-  const driveForce = Math.min(
-    driveDemand,
-    openDriveLimit + (lockedDriveLimit - openDriveLimit) * lock
-  );
-
-  let lateralForce = 0;
-  let longitudinalForce = 0;
-  let differentialYawMoment = 0;
-  for (const [index, wheel] of wheels.entries()) {
-    const driveShare = index === 0 ? leftDriveShare : rightDriveShare;
-    const longitudinal = Math.max(
-      -wheel.wheelLimit,
-      Math.min(wheel.wheelLimit, wheel.scrubForce + driveForce * driveShare)
-    );
-    const lateralLimit = Math.sqrt(Math.max(0, wheel.wheelLimit ** 2 - longitudinal ** 2));
-    const lateral = Math.max(-lateralLimit, Math.min(lateralLimit, wheel.lateralRequest));
-    wheel.longitudinalForce = longitudinal;
-    wheel.lateralForce = lateral;
-    lateralForce += lateral;
-    longitudinalForce += longitudinal;
-    differentialYawMoment -= wheel.side * longitudinal * halfTrack;
-  }
-
-  return {
-    lateralForce,
-    longitudinalForce,
-    differentialYawMoment,
-    wheelSpeedDifference: Math.abs(yawRate) * trackWidth * (1 - lock),
-    wheels
-  };
 }

@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  calculateRearAxleForces,
+  calculateAxleForces,
+  calculateDrivetrainSplit,
+  calculatePowerLimitedDriveForce,
   calculateSteeringAngle,
   calculateSurfaceGrip
 } from '../src/handling.js';
@@ -14,6 +16,19 @@ const steering = (overrides = {}) => calculateSteeringAngle({
   ...overrides
 });
 
+const axleSetup = (overrides = {}) => ({
+  axle: 'rear',
+  lateralVelocity: 1.5,
+  forwardSpeed: 18,
+  yawRate: 0.3,
+  axlePosition: 1.52,
+  trackWidth: 1.6,
+  axleForceLimit: 5000,
+  corneringStiffness: 40000,
+  driveDemand: 0,
+  ...overrides
+});
+
 test('steering lock scales down smoothly with speed while retaining front tire authority', () => {
   const slow = steering({ speed: 5 });
   const medium = steering({ speed: 20 });
@@ -21,7 +36,6 @@ test('steering lock scales down smoothly with speed while retaining front tire a
   assert.ok(slow > medium && medium > fast);
   assert.ok(fast > 0);
   assert.ok(steering({ speed: 30 }) > 0.06, 'high-speed full input should reach the tire-force limit');
-
   assert.ok(fast > Math.atan(1.35 * 9.81 * 2.7 / 40 ** 2));
 });
 
@@ -41,62 +55,79 @@ test('off-track tire grip fades progressively without removing steering authorit
   assert.ok(steering({ speed: 25 }) > 0, 'steering remains available off the road');
 });
 
-test('open rear differential allows different wheel speeds without scrub forces', () => {
-  const result = calculateRearAxleForces({
-    lateralVelocity: 0.5,
-    forwardSpeed: 18,
-    yawRate: 0.3,
-    rearAxle: 1.52,
-    trackWidth: 1.6,
-    rearForceLimit: 5000,
-    corneringStiffness: 5000 / 0.12,
-    diffLock: 0,
-    driveDemand: 0
-  });
-  assert.ok(result.wheelSpeedDifference > 0);
-  assert.notEqual(result.wheels[0].localForwardSpeed, result.wheels[1].localForwardSpeed);
-  assert.equal(result.longitudinalForce, 0);
-  assert.equal(result.differentialYawMoment, 0);
+test('open differential permits wheel-speed difference and limits torque to the weaker tire', () => {
+  const open = calculateAxleForces(axleSetup({ diffType: 'open', driveDemand: 9000 }));
+  const lsd = calculateAxleForces(axleSetup({ diffType: 'clutch-lsd', diffLock: 100, driveDemand: 9000 }));
+  assert.ok(open.wheelSpeedDifference > 0);
+  assert.notEqual(open.wheels[0].localForwardSpeed, open.wheels[1].localForwardSpeed);
+  assert.ok(lsd.longitudinalForce > open.longitudinalForce);
+  assert.equal(open.differentialYawMoment, 0);
 });
 
-test('locked rear differential couples wheel speeds and shares drive across tire limits', () => {
-  const setup = {
-    lateralVelocity: 1.5,
-    forwardSpeed: 18,
-    yawRate: 0.3,
-    rearAxle: 1.52,
-    trackWidth: 1.6,
-    rearForceLimit: 5000,
-    corneringStiffness: 5000 / 0.12,
+test('front and rear differentials both produce distinct driven-axle behavior', () => {
+  const frontOpen = calculateAxleForces(axleSetup({
+    axle: 'front',
+    axlePosition: 1.18,
+    steeringAngle: 0.05,
+    diffType: 'open',
+    driveDemand: 8000
+  }));
+  const frontTorsen = calculateAxleForces(axleSetup({
+    axle: 'front',
+    axlePosition: 1.18,
+    steeringAngle: 0.05,
+    diffType: 'torsen',
+    diffLock: 80,
+    driveDemand: 8000
+  }));
+  assert.ok(frontTorsen.longitudinalForce > frontOpen.longitudinalForce);
+  assert.ok(frontOpen.lateralForce < 0, 'front steering should generate cornering force');
+  assert.ok(calculateDrivetrainSplit('rwd').rear > calculateDrivetrainSplit('rwd').front);
+  assert.ok(calculateDrivetrainSplit('fwd').front > calculateDrivetrainSplit('fwd').rear);
+  assert.deepEqual(calculateDrivetrainSplit('awd'), { front: 0.5, rear: 0.5 });
+});
+
+test('welded differential scrub is bounded and does not inject a destabilizing yaw moment', () => {
+  const coasting = calculateAxleForces(axleSetup({
+    lateralVelocity: 4,
+    yawRate: 0.4,
+    diffType: 'welded'
+  }));
+  const powered = calculateAxleForces(axleSetup({
+    lateralVelocity: 4,
+    yawRate: 0.4,
+    diffType: 'welded',
     driveDemand: 9000
-  };
-  const open = calculateRearAxleForces({ ...setup, diffLock: 0 });
-  const locked = calculateRearAxleForces({ ...setup, diffLock: 100 });
-  assert.equal(locked.wheelSpeedDifference, 0);
-  assert.ok(Math.abs(locked.differentialYawMoment) > 0);
-  assert.ok(locked.longitudinalForce > open.longitudinalForce);
-  assert.ok(Math.abs(locked.lateralForce) < Math.abs(open.lateralForce));
-  for (const wheel of locked.wheels) {
-    assert.ok(
-      wheel.longitudinalForce ** 2 + wheel.lateralForce ** 2 <= wheel.wheelLimit ** 2 + 1e-6,
-      'each tire must stay within its combined-force limit'
-    );
-  }
+  }));
+  assert.ok(powered.lateralGrip < 1 && powered.lateralGrip > 0.82);
+  assert.ok(Math.abs(powered.lateralForce) < Math.abs(coasting.lateralForce));
+  assert.equal(powered.differentialYawMoment, 0);
+  assert.equal(powered.wheelSpeedDifference, 0);
 });
 
-test('invalid steering physics values are rejected', () => {
+test('engine power increases available high-speed drive force while tires remain a hard limit', () => {
+  const shared = { speed: 80, requestedForce: 30000, tireForceLimit: 30000 };
+  const lowPower = calculatePowerLimitedDriveForce({ ...shared, powerHp: 500 });
+  const highPower = calculatePowerLimitedDriveForce({ ...shared, powerHp: 1100 });
+  const tractionLimited = calculatePowerLimitedDriveForce({
+    ...shared,
+    powerHp: 1100,
+    tireForceLimit: 8000
+  });
+  assert.ok(highPower > lowPower);
+  assert.equal(tractionLimited, 8000);
+});
+
+test('invalid steering, drivetrain, and tire values are rejected', () => {
   assert.throws(() => steering({ speed: -1 }), RangeError);
   assert.throws(() => steering({ wheelbase: 0 }), RangeError);
   assert.throws(() => calculateSurfaceGrip(Number.NaN), RangeError);
-  assert.throws(() => calculateRearAxleForces({
-    lateralVelocity: 0,
-    forwardSpeed: 10,
-    yawRate: 0,
-    rearAxle: 1.5,
-    trackWidth: 0,
-    rearForceLimit: 3000,
-    corneringStiffness: 20000,
-    diffLock: 50,
-    driveDemand: 0
+  assert.throws(() => calculateDrivetrainSplit('invalid'), RangeError);
+  assert.throws(() => calculateAxleForces(axleSetup({ trackWidth: 0 })), RangeError);
+  assert.throws(() => calculatePowerLimitedDriveForce({
+    powerHp: -1,
+    speed: 10,
+    requestedForce: 5000,
+    tireForceLimit: 6000
   }), RangeError);
 });
