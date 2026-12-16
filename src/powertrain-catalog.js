@@ -151,6 +151,16 @@ export function legacyInductionKit(type) {
   return type === 'turbo' ? 'legacy-turbo' : type === 'supercharger' ? 'legacy-supercharger' : 'na';
 }
 
+export function powertrainInstallCost(currentEngineId, currentKitId, engineId, kitId) {
+  const engine = engines[engineId];
+  const kit = inductionKits[kitId];
+  if (!engines[currentEngineId] || !inductionKits[currentKitId] || !engine || !kit) {
+    throw new RangeError('Powertrain installation requires known engine and induction options.');
+  }
+  return (engineId === currentEngineId ? 0 : engine.cost) +
+    (kitId === currentKitId ? 0 : kit.cost);
+}
+
 export function calculateEngineOutput({ engine, kit, boostPsi = 0, tune = {}, condition = 100 }) {
   if (!engine || !kit || !Number.isFinite(boostPsi) || !Number.isFinite(condition)) {
     throw new RangeError('Engine output requires valid engine, induction kit, boost, and condition data.');

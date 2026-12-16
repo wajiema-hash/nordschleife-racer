@@ -7,7 +7,8 @@ import {
   inductionKits,
   inductionTypes,
   legacyInductionKit,
-  nitrousKits
+  nitrousKits,
+  powertrainInstallCost
 } from './powertrain-catalog.js';
 import { tracks } from './track-layout.js';
 import { selectRivalEntries, updateStartGate } from './race-logic.js';
@@ -1182,9 +1183,20 @@ function accelerationTime(mph, stats) {
 }
 
 function installationCost(engineId, inductionKitId, carState = activeGarageCar) {
-  const engineCost = engineId === carState.engine ? 0 : engines[engineId].cost;
-  const kitCost = inductionKitId === carState.inductionKit ? 0 : inductionKits[inductionKitId].cost;
-  return engineCost + kitCost;
+  return powertrainInstallCost(carState.engine, carState.inductionKit, engineId, inductionKitId);
+}
+
+function installationLabel(engineId, inductionKitId, cost, carState = activeGarageCar) {
+  const engineChanged = engineId !== carState.engine;
+  const removesForcedInduction = inductionKitId === 'na' &&
+    inductionKits[carState.inductionKit].type !== 'na';
+  if (!engineChanged && removesForcedInduction) return 'REMOVE FORCED INDUCTION · FREE';
+  if (engineChanged && removesForcedInduction) {
+    return `INSTALL ENGINE · €${engines[engineId].cost.toLocaleString('en-US')} · INDUCTION REMOVAL FREE`;
+  }
+  return cost
+    ? `INSTALL ENGINE / BOOSTER · €${cost.toLocaleString('en-US')}`
+    : 'KEEP INSTALLED ENGINE';
 }
 
 function populatePowertrainOptions() {
@@ -1347,9 +1359,7 @@ function refreshGarage() {
   const requestedKit = inductionSelect.value;
   const installCost = installationCost(requestedEngine, requestedKit);
   updatePowertrainReadout(activeGarageCar);
-  installEngineButton.textContent = installCost
-    ? `INSTALL ENGINE / BOOSTER · €${installCost.toLocaleString('en-US')}`
-    : 'KEEP INSTALLED ENGINE';
+  installEngineButton.textContent = installationLabel(requestedEngine, requestedKit, installCost);
   installEngineButton.disabled = requestedEngine === activeGarageCar.engine &&
     requestedKit === activeGarageCar.inductionKit || installCost > garageState.credits;
   conditionElement.textContent = `CONDITION ${activeGarageCar.condition}%`;
@@ -2315,7 +2325,7 @@ function previewEngineSetup() {
   };
   updatePowertrainReadout(previewCar);
   const cost = installationCost(engineId, kitId);
-  installEngineButton.textContent = cost ? `INSTALL ENGINE / BOOSTER · €${cost.toLocaleString('en-US')}` : 'KEEP INSTALLED ENGINE';
+  installEngineButton.textContent = installationLabel(engineId, kitId, cost);
   installEngineButton.disabled = engineId === activeGarageCar.engine &&
     kitId === activeGarageCar.inductionKit || cost > garageState.credits;
   previewTune();

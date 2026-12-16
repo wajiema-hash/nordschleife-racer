@@ -5,7 +5,8 @@ import {
   engines,
   inductionKits,
   legacyInductionKit,
-  nitrousKits
+  nitrousKits,
+  powertrainInstallCost
 } from '../src/powertrain-catalog.js';
 
 test('powertrain catalog contains broad regional engine and forced-induction choices', () => {
@@ -78,4 +79,17 @@ test('supporting fuel and cooling setup raises the estimated build envelope', ()
   });
   assert.equal(supported.safePower, basic.safePower);
   assert.ok(supported.supportedPower > basic.supportedPower);
+});
+
+test('removing forced induction is free and does not waive a separate engine purchase', () => {
+  const engineId = 'toyota-2jz-gte';
+  assert.equal(powertrainInstallCost(engineId, 'turbo-medium', engineId, 'na'), 0);
+  assert.equal(
+    powertrainInstallCost(engineId, 'turbo-medium', 'gm-ls3', 'na'),
+    engines['gm-ls3'].cost
+  );
+  assert.equal(
+    powertrainInstallCost(engineId, 'na', engineId, 'turbo-medium'),
+    inductionKits['turbo-medium'].cost
+  );
 });
