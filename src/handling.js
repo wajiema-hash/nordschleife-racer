@@ -5,10 +5,17 @@ export function calculateDrivetrainSplit(layout) {
     rwd: { front: 0, rear: 1 },
     fwd: { front: 1, rear: 0 },
     awd: { front: 0.5, rear: 0.5 },
-    'awd-rear': { front: 0.4, rear: 0.6 }
+    'awd-rear': { front: 0.4, rear: 0.6 },
+    'awd-front-60': { front: 0.6, rear: 0.4 },
+    'awd-rear-70': { front: 0.3, rear: 0.7 },
+    'awd-front-70': { front: 0.7, rear: 0.3 },
+    'awd-rear-80': { front: 0.2, rear: 0.8 },
+    'awd-front-80': { front: 0.8, rear: 0.2 },
+    'awd-rear-90': { front: 0.1, rear: 0.9 },
+    'awd-front-90': { front: 0.9, rear: 0.1 }
   };
   const split = splits[layout];
-  if (!split) throw new RangeError('Drivetrain layout must be RWD, FWD, AWD, or rear-biased AWD.');
+  if (!split) throw new RangeError('Drivetrain layout must be RWD, FWD, or a supported AWD torque split.');
   return split;
 }
 

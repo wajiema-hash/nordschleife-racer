@@ -142,6 +142,9 @@
             <div class="nos-meter" id="nos-meter" role="meter" aria-label="Nitrous charge" aria-valuemin="0" aria-valuemax="6" aria-valuenow="0">
               <span>NOS</span><i><b id="nos-fill"></b></i><strong id="nos-status">NOT INSTALLED</strong>
             </div>
+            <div class="nos-meter air-meter" id="air-meter" role="meter" aria-label="Compressed-air charge" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0">
+              <span>AIR</span><i><b id="air-fill"></b></i><strong id="air-status">NO AIR BOOST</strong>
+            </div>
           </div>
           <div class="lap-card"><span class="eyebrow" id="time-label">LAP TIME</span><strong id="lap-time">00:00.000</strong><span class="lap-sub">BEST <b id="best-time">—:—.---</b></span></div>
         </div>
@@ -152,7 +155,7 @@
       </section>
 
       <div class="corner-note"><span class="corner-line"></span><span id="corner-name">HATZENBACH</span><small>APPROACHING</small></div>
-      <div class="controls-hint"><kbd>W</kbd><span>THROTTLE</span><i></i><kbd>S</kbd><span>BRAKE / REVERSE</span><i></i><kbd>A</kbd><span>RIGHT</span><kbd>D</kbd><span>LEFT</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>SHIFT</kbd><span>NOS</span><i></i><kbd>E / Q</kbd><span>MANUAL SHIFT</span><i></i><kbd>C</kbd><span>CAMERA / HOOD</span><i></i><kbd>ESC</kbd><span>PAUSE</span></div>
+      <div class="controls-hint"><kbd>W</kbd><span>THROTTLE</span><i></i><kbd>S</kbd><span>BRAKE / REVERSE</span><i></i><kbd>A</kbd><span>RIGHT</span><kbd>D</kbd><span>LEFT</span><i></i><kbd>SPACE</kbd><span>HANDBRAKE</span><i></i><kbd>SHIFT</kbd><span>NOS / AIR BOOST</span><i></i><kbd>E / Q</kbd><span>MANUAL SHIFT</span><i></i><kbd>C</kbd><span>CAMERA / HOOD</span><i></i><kbd>ESC</kbd><span>PAUSE</span></div>
       <div class="touch-controls hidden" id="touch-controls" aria-label="Touch driving controls">
         <div class="steering-pad" role="group" aria-label="Steering">
           <button type="button" data-control-key="d" aria-label="Steer left">◀</button>
@@ -163,7 +166,7 @@
           <button type="button" class="throttle-control" data-control-key="w" aria-label="Throttle">THROTTLE</button>
         </div>
         <div class="touch-actions" role="group" aria-label="Race actions">
-          <button type="button" class="nos-touch-control" data-control-key="shift" aria-label="Activate nitrous">NOS</button>
+          <button type="button" class="nos-touch-control" data-control-key="shift" aria-label="Activate nitrous or compressed-air boost">BOOST</button>
           <button type="button" id="touch-camera-button" aria-label="Change camera">CAM</button>
           <button type="button" id="touch-pause-button" aria-label="Pause race">PAUSE</button>
         </div>
@@ -238,6 +241,9 @@
             <p class="nos-garage-detail" id="engine-limit-detail" aria-live="polite"></p>
             <button type="button" class="install-button" id="install-engine-button">INSTALL ENGINE</button>
             <button type="button" class="repair-button hidden" id="repair-button">REPAIR CAR</button>
+            <p class="nos-garage-detail hidden" id="air-boost-detail"></p>
+            <button type="button" class="install-button hidden" id="air-boost-button">REFILL AIR BOTTLE</button>
+            <button type="button" class="install-button sell-car-button" id="sell-car-button">SELL CAR</button>
             <label class="garage-select-label">NITROUS SYSTEM
               <select id="nos-kit-select"></select>
             </label>

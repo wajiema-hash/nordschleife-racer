@@ -1,3 +1,5 @@
+import { engineTuneMultiplier } from './engine-tuning.js';
+
 const engineRows = [
   ['toyota-2jz-gte', 'Toyota 2JZ-GTE', 'Inline-6', 3, 320, 315, 230, 650, 22, '1991–2002', 'Japan', 18000],
   ['toyota-1jz-gte', 'Toyota 1JZ-GTE', 'Inline-6', 2.5, 280, 268, 215, 550, 20, '1990–2007', 'Japan', 14500],
@@ -110,7 +112,8 @@ Object.assign(engines, {
 export const inductionTypes = {
   na: { name: 'Naturally aspirated', multiplier: 1, lag: 0 },
   turbo: { name: 'Turbocharged', multiplier: 1, lag: 0.24 },
-  supercharger: { name: 'Supercharged', multiplier: 1, lag: 0.03 }
+  supercharger: { name: 'Supercharged', multiplier: 1, lag: 0.03 },
+  'compressed-air': { name: 'Compressed-air injected', multiplier: 1, lag: 0 }
 };
 
 const inductionRows = [
@@ -142,6 +145,51 @@ export const inductionKits = Object.fromEntries(inductionRows.map(([
   id, name, type, cost, maxBoostPsi, boostPerPsi, baseMultiplier, lag, mass, maxPower
 ]) => [id, { id, name, type, cost, maxBoostPsi, boostPerPsi, baseMultiplier, lag, mass, maxPower }]));
 
+Object.assign(inductionKits, {
+  'compressed-air-5l': {
+    id: 'compressed-air-5l',
+    name: 'Compressed-air injection · 5 L bottle',
+    type: 'compressed-air',
+    cost: 4200,
+    maxBoostPsi: 8,
+    boostPerPsi: 0.025,
+    baseMultiplier: 1,
+    lag: 0,
+    mass: 12,
+    maxPower: 500,
+    capacitySeconds: 4,
+    refillCost: 550
+  },
+  'compressed-air-10l': {
+    id: 'compressed-air-10l',
+    name: 'Compressed-air injection · 10 L bottle',
+    type: 'compressed-air',
+    cost: 7600,
+    maxBoostPsi: 12,
+    boostPerPsi: 0.027,
+    baseMultiplier: 1,
+    lag: 0,
+    mass: 20,
+    maxPower: 750,
+    capacitySeconds: 8,
+    refillCost: 900
+  },
+  'compressed-air-20l': {
+    id: 'compressed-air-20l',
+    name: 'Compressed-air injection · 20 L bottle',
+    type: 'compressed-air',
+    cost: 12800,
+    maxBoostPsi: 16,
+    boostPerPsi: 0.029,
+    baseMultiplier: 1,
+    lag: 0,
+    mass: 34,
+    maxPower: 1100,
+    capacitySeconds: 14,
+    refillCost: 1450
+  }
+});
+
 export const nitrousKits = {
   'nos-50': { name: 'Street wet shot · 50 hp', shotHp: 50, capacitySeconds: 10, cost: 2500 },
   'nos-100': { name: 'Progressive wet shot · 100 hp', shotHp: 100, capacitySeconds: 6, cost: 4500 },
@@ -151,7 +199,13 @@ export const nitrousKits = {
 };
 
 export function legacyInductionKit(type) {
-  return type === 'turbo' ? 'legacy-turbo' : type === 'supercharger' ? 'legacy-supercharger' : 'na';
+  return type === 'turbo'
+    ? 'legacy-turbo'
+    : type === 'supercharger'
+      ? 'legacy-supercharger'
+      : type === 'compressed-air'
+        ? 'compressed-air-5l'
+        : 'na';
 }
 
 export function powertrainInstallCost(currentEngineId, currentKitId, engineId, kitId) {
@@ -169,21 +223,26 @@ export function calculateEngineOutput({ engine, kit, boostPsi = 0, tune = {}, co
     throw new RangeError('Engine output requires valid engine, induction kit, boost, and condition data.');
   }
   const boost = kit.type === 'na' ? 0 : Math.min(Math.max(0, boostPsi), kit.maxBoostPsi);
-  const tuneMultiplier = ['ecu', 'intake', 'exhaust', 'camshaft', 'fuel', 'ignition']
-    .reduce((multiplier, key) => multiplier * (1 + (Number(tune[key]) || 0) / 100), 1);
+  const tuneMultiplier = engineTuneMultiplier(engine.id ?? engine.name, tune);
   const boostMultiplier = kit.type === 'na' ? 1 : kit.baseMultiplier + boost * kit.boostPerPsi;
   const conditionMultiplier = 0.55 + Math.min(100, Math.max(0, condition)) * 0.0045;
-  const unrestrictedPower = engine.power * boostMultiplier * tuneMultiplier * conditionMultiplier;
+  const naturallyDeliveredPower = engine.power * tuneMultiplier * conditionMultiplier;
+  const unrestrictedPeakPower = naturallyDeliveredPower * boostMultiplier;
+  const peakPower = Math.min(kit.maxPower, unrestrictedPeakPower);
+  const unrestrictedPower = kit.type === 'compressed-air' ? naturallyDeliveredPower : unrestrictedPeakPower;
   const power = Math.min(kit.maxPower, unrestrictedPower);
-  const torque = engine.torque * (power / Math.max(1, engine.power)) * 1;
+  const torque = engine.torque * (power / Math.max(1, engine.power));
+  const peakTorque = engine.torque * (peakPower / Math.max(1, engine.power));
   const fuelSupport = Math.max(0, Number(tune.fuel) || 0) * 0.02;
   const coolingSupport = Math.max(0, (Number(tune.cooling) || 50) - 50) * 0.0015;
   const supportedPower = engine.safePower * (1 + fuelSupport + coolingSupport);
-  const powerOverLimit = power > supportedPower;
+  const powerOverLimit = (kit.type === 'compressed-air' ? peakPower : power) > supportedPower;
   const boostOverLimit = boost > engine.safeBoostPsi;
   return {
     power: Math.round(power),
     torque: Math.round(torque),
+    peakPower: Math.round(peakPower),
+    peakTorque: Math.round(peakTorque),
     safePower: engine.safePower,
     supportedPower: Math.round(supportedPower),
     safeBoostPsi: engine.safeBoostPsi,

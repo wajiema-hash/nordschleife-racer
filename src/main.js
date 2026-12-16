@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { dealershipPrices, junkyardListings, modelProfiles, vehicles } from './car-catalog.js';
+import { compressedAirRefillCost, consumeCompressedAir, normalizeCompressedAir } from './compressed-air.js';
 import {
   calculateEngineOutput,
   engines,
@@ -16,6 +17,8 @@ import { dragEvents } from './drag-events.js';
 import { createDragRaceState, dragActiveTime, stepDragRace } from './drag-logic.js';
 import { parseDragRecords, recordDragTime } from './race-records.js';
 import { consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
+import { calculateResaleValue } from './garage-economy.js';
+import { createSalvageBuild } from './salvage.js';
 import { createTransmission, gearSpeedLimit, gearboxTypes } from './transmission.js';
 import { accumulateFixedSteps } from './simulation-clock.js';
 import { DEFAULT_GAME_SETTINGS, normalizeGameSettings } from './game-settings.js';
@@ -77,9 +80,15 @@ const repairButton = document.querySelector('#repair-button');
 const nosButton = document.querySelector('#nos-button');
 const nosKitSelect = document.querySelector('#nos-kit-select');
 const nosGarageDetail = document.querySelector('#nos-garage-detail');
+const airBoostButton = document.querySelector('#air-boost-button');
+const airBoostDetail = document.querySelector('#air-boost-detail');
 const nosMeter = document.querySelector('#nos-meter');
 const nosFill = document.querySelector('#nos-fill');
 const nosStatus = document.querySelector('#nos-status');
+const airMeter = document.querySelector('#air-meter');
+const airFill = document.querySelector('#air-fill');
+const airStatus = document.querySelector('#air-status');
+const sellCarButton = document.querySelector('#sell-car-button');
 const raceSetup = document.querySelector('#race-setup');
 const marketPanel = document.querySelector('#market-panel');
 const marketList = document.querySelector('#market-list');
@@ -1121,7 +1130,10 @@ const tuneSpecs = [
   { group: 'Suspension', key: 'rideHeight', label: 'Ride height', min: 60, max: 140, step: 1, value: 100, unit: ' mm' },
   { group: 'Suspension', key: 'camber', label: 'Wheel camber', min: -4, max: 0, step: 0.1, value: -1.5, unit: '°' },
   { group: 'Suspension', key: 'toe', label: 'Wheel toe', min: -0.3, max: 0.3, step: 0.05, value: 0, unit: '°' },
-  { group: 'Drivetrain', key: 'driveLayout', label: 'Driven wheels', min: 0, max: 3, step: 1, value: 0, options: ['RWD', 'FWD', 'AWD 50:50', 'AWD 40:60'] },
+  { group: 'Drivetrain', key: 'driveLayout', label: 'Driven wheels', min: 0, max: 10, step: 1, value: 0, options: [
+    'RWD', 'FWD', 'AWD 50:50', 'AWD 40:60', 'AWD 60:40', 'AWD 30:70',
+    'AWD 70:30', 'AWD 20:80', 'AWD 80:20', 'AWD 10:90', 'AWD 90:10'
+  ] },
   { group: 'Drivetrain', key: 'frontDiffType', label: 'Front differential type', min: 0, max: 3, step: 1, value: 0, options: ['Open', 'Clutch LSD', 'Torsen LSD', 'Welded'] },
   { group: 'Drivetrain', key: 'frontDiffLock', label: 'Front LSD lock', min: 0, max: 100, step: 1, value: 35, unit: '%' },
   { group: 'Drivetrain', key: 'rearDiffType', label: 'Rear differential type', min: 0, max: 3, step: 1, value: 1, options: ['Open', 'Clutch LSD', 'Torsen LSD', 'Welded'] },
@@ -1283,12 +1295,22 @@ function previewTune() {
   updatePowertrainReadout(previewCar, previewCar.engine, previewCar.inductionKit, requested);
   const before = installedPerformance(activeGarageCar, activeGarageCar.tune);
   const after = installedPerformance(previewCar, requested);
-  tunePowerElement.textContent = `${before.power} → ${after.power} HP`;
-  const powerDelta = after.power - before.power;
+  const beforeIsAirBoosted = inductionKits[activeGarageCar.inductionKit].type === 'compressed-air';
+  const afterIsAirBoosted = inductionKits[previewCar.inductionKit].type === 'compressed-air';
+  const beforePower = beforeIsAirBoosted ? before.peakPower : before.power;
+  const afterPower = afterIsAirBoosted ? after.peakPower : after.power;
+  const beforeTorque = beforeIsAirBoosted ? before.peakTorque : before.torque;
+  const afterTorque = afterIsAirBoosted ? after.peakTorque : after.torque;
+  tunePowerElement.parentElement.querySelector('span').textContent =
+    beforeIsAirBoosted || afterIsAirBoosted ? 'POWER / AIR PEAK' : 'POWER';
+  tuneTorqueElement.parentElement.querySelector('span').textContent =
+    beforeIsAirBoosted || afterIsAirBoosted ? 'TORQUE / AIR PEAK' : 'TORQUE';
+  tunePowerElement.textContent = `${beforePower} → ${afterPower} HP`;
+  const powerDelta = afterPower - beforePower;
   tunePowerDeltaElement.textContent = `${signedDelta(powerDelta)} HP`;
   tunePowerDeltaElement.dataset.change = powerDelta > 0 ? 'up' : powerDelta < 0 ? 'down' : 'same';
-  tuneTorqueElement.textContent = `${before.torque} → ${after.torque} lb-ft`;
-  const torqueDelta = after.torque - before.torque;
+  tuneTorqueElement.textContent = `${beforeTorque} → ${afterTorque} lb-ft`;
+  const torqueDelta = afterTorque - beforeTorque;
   tuneTorqueDeltaElement.textContent = `${signedDelta(torqueDelta)} lb-ft`;
   tuneTorqueDeltaElement.dataset.change = torqueDelta > 0 ? 'up' : torqueDelta < 0 ? 'down' : 'same';
   const stats = calculateVehicleStats(previewCar, requested, draftTransmission);
@@ -1316,28 +1338,67 @@ if (!garageState || !Array.isArray(garageState.cars) || !garageState.cars.some((
   garageState = {
     credits: 80000,
     activeCar: '911-gt3',
-    cars: [{ id: '911-gt3', condition: 100, engine: 'i6-3.0', induction: 'na', inductionKit: 'na', nosKit: 'nos-100', nosInstalled: false, nosCharge: 0 }]
+    cars: [{ id: '911-gt3', condition: 100, engine: 'i6-3.0', induction: 'na', inductionKit: 'na', nosKit: 'nos-100', nosInstalled: false, nosCharge: 0, airCharge: 0 }]
   };
 }
 garageState.cars = garageState.cars
   .filter((carState) => carState && vehicles[carState.id])
   .map((carState) => {
     const condition = Number(carState.condition);
+    const inductionKit = inductionKits[carState.inductionKit]
+      ? carState.inductionKit
+      : legacyInductionKit(inductions[carState.induction] ? carState.induction : vehicles[carState.id].stockInduction);
+    const kit = inductionKits[inductionKit];
     return {
       id: carState.id,
       condition: THREE.MathUtils.clamp(Number.isFinite(condition) ? condition : 100, 1, 100),
       engine: engines[carState.engine] ? carState.engine : vehicles[carState.id].stockEngine,
-      inductionKit: inductionKits[carState.inductionKit]
-        ? carState.inductionKit
-        : legacyInductionKit(inductions[carState.induction] ? carState.induction : vehicles[carState.id].stockInduction),
-      induction: inductionKits[carState.inductionKit]?.type ??
+      inductionKit,
+      induction: kit.type ??
         (inductions[carState.induction] ? carState.induction : vehicles[carState.id].stockInduction),
       nosKit: nitrousKits[carState.nosKit] ? carState.nosKit : 'nos-100',
       transmission: createTransmission(carState.transmission?.type, carState.transmission?.ratios),
       ...normalizeNos(carState.nosInstalled, carState.nosCharge, nitrousKits[carState.nosKit]?.capacitySeconds ?? nitrousKits['nos-100'].capacitySeconds),
+      ...normalizeCompressedAir(kit.type === 'compressed-air', carState.airCharge, kit.capacitySeconds ?? 10),
       tune: normalizeTune(carState.tune, { ...defaultTune, ...vehicles[carState.id].factoryTune })
     };
   });
+if (!garageState.salvageBuilds || typeof garageState.salvageBuilds !== 'object' || Array.isArray(garageState.salvageBuilds)) {
+  garageState.salvageBuilds = {};
+}
+function isValidSalvageBuild(build) {
+  return Boolean(
+    build &&
+    engines[build.engine] &&
+    inductionKits[build.inductionKit] &&
+    nitrousKits[build.nosKit] &&
+    gearboxTypes[build.transmission?.type] &&
+    Array.isArray(build.transmission?.ratios) &&
+    build.transmission.ratios.length === gearboxTypes[build.transmission.type].gears &&
+    build.transmission.ratios.every((ratio) => Number.isFinite(ratio)) &&
+    typeof build.nosInstalled === 'boolean' &&
+    Number.isFinite(build.nosCharge) &&
+    Number.isFinite(build.airCharge) &&
+    build.tune &&
+    build.tune.boost <= inductionKits[build.inductionKit].maxBoostPsi &&
+    tuneSpecs.every(({ key, min, max }) =>
+      Number.isFinite(build.tune[key]) && build.tune[key] >= min && build.tune[key] <= max
+    )
+  );
+}
+for (const listing of junkyardListings) {
+  const savedBuild = garageState.salvageBuilds[listing.id];
+  if (isValidSalvageBuild(savedBuild)) continue;
+  garageState.salvageBuilds[listing.id] = createSalvageBuild({
+    engineIds: Object.keys(engines),
+    inductionKitIds: Object.keys(inductionKits),
+    nitrousKitIds: Object.keys(nitrousKits),
+    gearboxIds: Object.keys(gearboxTypes),
+    tuneSpecs,
+    inductionKits,
+    nitrousKits
+  });
+}
 const savedCredits = Number(garageState.credits);
 garageState.credits = Math.max(0, Math.floor(Number.isFinite(savedCredits) ? savedCredits : 80000));
 let activeGarageCar = garageState.cars.find((carState) => carState.id === garageState.activeCar) ?? garageState.cars[0];
@@ -1446,7 +1507,8 @@ function populatePowertrainOptions() {
   inductionSelect.replaceChildren(...[
     ['Naturally aspirated', 'na'],
     ['Turbochargers', 'turbo'],
-    ['Superchargers / centrifugal', 'supercharger']
+    ['Superchargers / centrifugal', 'supercharger'],
+    ['Compressed-air injection bottles', 'compressed-air']
   ].map(([label, type]) => {
     const group = document.createElement('optgroup');
     group.label = label;
@@ -1481,7 +1543,9 @@ function updatePowertrainReadout(
     tune,
     condition: carState.condition
   });
-  engineOutputElement.textContent = `${engine.name.toUpperCase()} · ${kit.name.toUpperCase()} · ${build.power} HP`;
+  const airPeakLabel = kit.type === 'compressed-air' ? ` · ${build.peakPower} HP BURST` : '';
+  engineOutputElement.textContent =
+    `${engine.name.toUpperCase()} · ${kit.name.toUpperCase()} · ${build.power} HP${airPeakLabel}`;
   const powerOver = build.powerOverLimit
     ? `POWER ${Math.round((build.power / build.supportedPower - 1) * 100)}% OVER ESTIMATE`
     : '';
@@ -1489,12 +1553,25 @@ function updatePowertrainReadout(
     ? `BOOST ${Math.round((build.boostPsi / Math.max(1, build.safeBoostPsi) - 1) * 100)}% OVER REFERENCE`
     : '';
   engineLimitDetail.textContent =
-    `${engine.years} · ${engine.origin} · STOCK-INTERNAL REF. ~${build.safePower} HP / ${build.safeBoostPsi} PSI · SUPPORTED BUILD ~${build.supportedPower} HP · ${powerOver || boostOver ? [powerOver, boostOver].filter(Boolean).join(' · ') : 'OUTPUT WITHIN ESTIMATE'} · HARDWARE LIMIT ${kit.maxPower} HP`;
+    `${engine.years} · ${engine.origin} · STOCK-INTERNAL REF. ~${build.safePower} HP / ${build.safeBoostPsi} PSI · SUPPORTED BUILD ~${build.supportedPower} HP · ${powerOver || boostOver ? [powerOver, boostOver].filter(Boolean).join(' · ') : 'OUTPUT WITHIN ESTIMATE'} · HARDWARE LIMIT ${kit.maxPower} HP${kit.type === 'compressed-air' ? ` · ${kit.capacitySeconds} SEC BOTTLE` : ''}`;
   engineLimitDetail.dataset.overloaded = String(build.overloaded);
 }
 
 function repairCost(carState) {
   return Math.ceil((100 - carState.condition) * 130);
+}
+
+function carResaleValue(carState) {
+  const definition = vehicles[carState.id];
+  return calculateResaleValue(
+    carState,
+    definition,
+    dealershipPrices[carState.id],
+    engines[carState.engine],
+    inductionKits[carState.inductionKit],
+    definition.stockEngine,
+    legacyInductionKit(definition.stockInduction)
+  );
 }
 
 function updateVehicleStats() {
@@ -1602,9 +1679,14 @@ function refreshGarage() {
   repairButton.classList.toggle('hidden', activeGarageCar.condition >= 100);
   repairButton.textContent = `RESTORE TO 100% · €${repairCost(activeGarageCar).toLocaleString('en-US')}`;
   repairButton.disabled = repairCost(activeGarageCar) > garageState.credits;
+  sellCarButton.textContent = `SELL CAR · €${carResaleValue(activeGarageCar).toLocaleString('en-US')}`;
+  sellCarButton.disabled = garageState.cars.length <= 1;
   nosWasActive = false;
   nosSaveAccumulator = 0;
+  airWasActive = false;
+  airSaveAccumulator = 0;
   refreshNosControls();
+  refreshAirBoostControls();
   carLabel.textContent = vehicle.name;
   classLabel.textContent = vehicle.className;
   for (const spec of tuneSpecs) {
@@ -1622,10 +1704,21 @@ function refreshGarage() {
 function renderMarket(view) {
   const junkyard = view === 'junkyard';
   marketDescription.textContent = junkyard
-    ? 'Cheap salvage cars. Race them as-is, or restore them to improve condition and performance.'
+    ? 'Every salvage listing has its own persistent randomized engine, induction, gearbox, differential setup, and tune. Repair, race, or resell it.'
     : 'Factory-fresh machines, fully serviced and ready to race.';
   const listings = junkyard
-    ? junkyardListings.map((listing) => ({ ...listing, price: listing.price, used: true }))
+    ? junkyardListings.map((listing) => {
+      const build = garageState.salvageBuilds[listing.id];
+      const driveLayouts = tuneSpecs.find(({ key }) => key === 'driveLayout').options;
+      const differentialNames = ['OPEN', 'CLUTCH LSD', 'TORSEN LSD', 'WELDED'];
+      const nosLabel = build.nosInstalled ? `${nitrousKits[build.nosKit].shotHp} HP NOS` : 'NO NOS';
+      return {
+        ...listing,
+        used: true,
+        salvageBuild: build,
+        description: `${listing.description} · ${engines[build.engine].name} · ${inductionKits[build.inductionKit].name} · ${gearboxTypes[build.transmission.type].name} · ${driveLayouts[build.tune.driveLayout]} · ${differentialNames[build.tune.frontDiffType]}/${differentialNames[build.tune.rearDiffType]} · ${nosLabel} · RANDOM TUNE`
+      };
+    })
     : Object.entries(dealershipPrices).map(([id, price]) => ({
       id, price, condition: 100, used: false,
       description: `${vehicles[id].power} hp · ${engines[vehicles[id].stockEngine].name}`
@@ -1745,6 +1838,8 @@ let gainNode;
 let soundEnabled = gameSettings.soundEnabled;
 let nosWasActive = false;
 let nosSaveAccumulator = 0;
+let airWasActive = false;
+let airSaveAccumulator = 0;
 
 function startEngineAudio() {
   if (!audioContext) {
@@ -1868,6 +1963,34 @@ function nitrousPowerFactor(carState) {
   return (power + selectedNosKit(carState).shotHp) / power;
 }
 
+function compressedAirPowerFactor(carState) {
+  const performance = installedPerformance(carState);
+  return performance.power > 0 ? performance.peakPower / performance.power : 1;
+}
+
+function activeBoostPowerFactor(nosActive, airActive) {
+  return (nosActive ? nitrousPowerFactor(activeGarageCar) : 1) *
+    (airActive ? compressedAirPowerFactor(activeGarageCar) : 1);
+}
+
+function updateAirDisplay(active = false) {
+  const kit = inductionKits[activeGarageCar?.inductionKit];
+  const installed = kit?.type === 'compressed-air';
+  const charge = installed ? activeGarageCar.airCharge : 0;
+  const capacity = installed ? kit.capacitySeconds : 1;
+  airFill.style.width = `${installed ? charge / capacity * 100 : 0}%`;
+  airStatus.textContent = !installed
+    ? 'NO AIR BOOST'
+    : active
+      ? 'ACTIVE'
+      : charge > 0
+        ? `${charge.toFixed(1)} SEC`
+        : 'EMPTY';
+  airMeter.setAttribute('aria-valuenow', String(charge));
+  airMeter.setAttribute('aria-valuemax', String(capacity));
+  airMeter.dataset.active = String(active);
+}
+
 function updateNosDisplay(active = false) {
   const charge = activeGarageCar?.nosCharge ?? 0;
   const installed = activeGarageCar?.nosInstalled === true;
@@ -1905,6 +2028,27 @@ function refreshNosControls() {
   updateNosDisplay();
 }
 
+function refreshAirBoostControls() {
+  const kit = inductionKits[activeGarageCar.inductionKit];
+  const installed = kit.type === 'compressed-air';
+  airBoostButton.classList.toggle('hidden', !installed);
+  airBoostDetail.classList.toggle('hidden', !installed);
+  if (!installed) {
+    airBoostButton.disabled = true;
+    airBoostDetail.textContent = 'Compressed-air kits provide a short, shift-activated boost.';
+    updateAirDisplay();
+    return;
+  }
+  const cost = compressedAirRefillCost(activeGarageCar.airCharge, kit.capacitySeconds, kit.refillCost);
+  airBoostButton.disabled = cost === 0 || cost > garageState.credits;
+  airBoostButton.textContent = cost
+    ? `REFILL AIR BOTTLE · €${cost.toLocaleString('en-US')}`
+    : `AIR BOTTLE READY · ${kit.capacitySeconds.toFixed(1)} SEC`;
+  airBoostDetail.textContent =
+    `${kit.name} · ${activeGarageCar.airCharge.toFixed(1)} / ${kit.capacitySeconds.toFixed(1)} SEC · ${kit.maxBoostPsi} PSI MAX · HOLD SHIFT UNDER THROTTLE`;
+  updateAirDisplay();
+}
+
 function applyNitrous(dt, throttle) {
   const previousActive = nosWasActive;
   const capacitySeconds = selectedNosKit().capacitySeconds;
@@ -1929,6 +2073,36 @@ function applyNitrous(dt, throttle) {
   } else {
     if (previousActive) saveGarage();
     nosSaveAccumulator = 0;
+  }
+  return result.active;
+}
+
+function applyCompressedAir(dt, throttle) {
+  const previousActive = airWasActive;
+  const kit = inductionKits[activeGarageCar.inductionKit];
+  const installed = kit.type === 'compressed-air';
+  const result = consumeCompressedAir(activeGarageCar, {
+    dt,
+    throttle,
+    activated: keys.has('shift'),
+    installed,
+    capacitySeconds: kit.capacitySeconds ?? 10
+  });
+  activeGarageCar.airCharge = result.airCharge;
+  airWasActive = result.active;
+  updateAirDisplay(result.active);
+
+  if (result.active && !previousActive) showToast('COMPRESSED-AIR BOOST ACTIVE');
+  if (previousActive && !result.active && result.airCharge === 0) showToast('AIR BOTTLE EMPTY · REFILL IN GARAGE');
+  if (result.active) {
+    airSaveAccumulator += dt;
+    if (airSaveAccumulator >= 1) {
+      airSaveAccumulator %= 1;
+      saveGarage();
+    }
+  } else {
+    if (previousActive) saveGarage();
+    airSaveAccumulator = 0;
   }
   return result.active;
 }
@@ -2054,6 +2228,8 @@ function updateDragRace(dt) {
   const braking = keys.has('s') || keys.has('arrowdown') || keys.has(' ');
   const activeTime = dragActiveTime(dragRaceState, dt);
   const nosActive = activeTime > 0 && applyNitrous(activeTime, throttle);
+  const airActive = activeTime > 0 && applyCompressedAir(activeTime, throttle);
+  const boostPowerFactor = activeBoostPowerFactor(nosActive, airActive);
   const gearbox = gearboxTypes[activeGarageCar.transmission.type];
   const gearRatio = activeGarageCar.transmission.ratios[Math.min(currentGear - 1, activeGarageCar.transmission.ratios.length - 1)];
   const induction = inductionKits[activeGarageCar.inductionKit];
@@ -2066,9 +2242,9 @@ function updateDragRace(dt) {
     ? gearRatio / 2.8 * 1.12
     : gearRatio / activeGarageCar.transmission.ratios[0];
   const accelerationDemand = vehicle.acceleration * gearMultiplier *
-    powerDelivery * (nosActive ? nitrousPowerFactor(activeGarageCar) : 1);
+    powerDelivery * boostPowerFactor;
   const dragDriveForce = calculatePowerLimitedDriveForce({
-    powerHp: vehicle.power * (nosActive ? nitrousPowerFactor(activeGarageCar) : 1),
+    powerHp: vehicle.power * boostPowerFactor,
     speed: Math.abs(speed),
     requestedForce: vehicle.mass * accelerationDemand,
     tireForceLimit: vehicle.mass * vehicle.maxLateralG * 9.81
@@ -2401,6 +2577,8 @@ function update(dt) {
     const steeringInput = ((keys.has('a') || keys.has('arrowright') ? 1 : 0) - (keys.has('d') || keys.has('arrowleft') ? 1 : 0)) * gameSettings.steeringSensitivity;
     const braking = keys.has(' ');
     const nosActive = applyNitrous(dt, throttle);
+    const airActive = applyCompressedAir(dt, throttle);
+    const boostPowerFactor = activeBoostPowerFactor(nosActive, airActive);
     steer = THREE.MathUtils.damp(steer, steeringInput, 5.5, dt);
 
     const normalLength = Math.hypot(point.normal.x, point.normal.z) || 1;
@@ -2416,7 +2594,7 @@ function update(dt) {
     const powerDelivery = induction.lag ? 0.62 + engineBoost * 0.38 : 1;
     const engineHeat = Math.max(0, vehicle.power - 300) * 0.07 + activeGarageCar.tune.boost * 0.8;
     const targetEngineTemperature = 75 + engineHeat * (1 - activeGarageCar.tune.cooling / 130) +
-      (nosActive ? 15 : 0) - speedMagnitude * 0.08;
+      (nosActive ? 15 : 0) + (airActive ? 10 : 0) - speedMagnitude * 0.08;
     engineTemperature = THREE.MathUtils.damp(
       engineTemperature,
       targetEngineTemperature,
@@ -2443,7 +2621,7 @@ function update(dt) {
         ? gearRatio / 2.8 * 1.12
         : gearRatio / transmission.ratios[0];
       driveDemand = Math.abs(throttle) * vehicle.mass * vehicle.acceleration * reverseFactor *
-        powerDelivery * gearMultiplier * (nosActive ? nitrousPowerFactor(activeGarageCar) : 1);
+        powerDelivery * gearMultiplier * boostPowerFactor;
     }
     const forwardSpeed = Math.abs(speedBeforeUpdate);
     const direction = speedBeforeUpdate < 0 ? -1 : 1;
@@ -2472,10 +2650,13 @@ function update(dt) {
     const corneringStiffness = tireForceLimit / 0.12;
     const carProfile = modelProfiles[vehicles[activeGarageCar.id].model] ?? modelProfiles['911'];
     const trackWidth = carProfile.track * 1.45 / 1.08;
-    const layout = ['rwd', 'fwd', 'awd', 'awd-rear'][activeGarageCar.tune.driveLayout];
+    const layout = [
+      'rwd', 'fwd', 'awd', 'awd-rear', 'awd-front-60', 'awd-rear-70',
+      'awd-front-70', 'awd-rear-80', 'awd-front-80', 'awd-rear-90', 'awd-front-90'
+    ][activeGarageCar.tune.driveLayout];
     const driveSplit = calculateDrivetrainSplit(layout);
     const forceLimitedDemand = calculatePowerLimitedDriveForce({
-      powerHp: vehicle.power * (nosActive ? nitrousPowerFactor(activeGarageCar) : 1),
+      powerHp: vehicle.power * boostPowerFactor,
       speed: forwardSpeed,
       requestedForce: driveDemand,
       tireForceLimit: frontForceLimit * driveSplit.front + rearForceLimit * driveSplit.rear
@@ -2713,10 +2894,16 @@ installEngineButton.addEventListener('click', () => {
     return;
   }
   if (engineSelect.value === activeGarageCar.engine && kitId === activeGarageCar.inductionKit) return;
+  const inductionChanged = kitId !== activeGarageCar.inductionKit;
   garageState.credits -= cost;
   activeGarageCar.engine = engineSelect.value;
   activeGarageCar.inductionKit = kitId;
   activeGarageCar.induction = inductionKits[kitId].type;
+  if (inductionKits[kitId].type !== 'compressed-air') {
+    activeGarageCar.airCharge = 0;
+  } else if (inductionChanged) {
+    activeGarageCar.airCharge = inductionKits[kitId].capacitySeconds;
+  }
   refreshGarage();
   renderMarket(document.querySelector('[data-garage-view].active')?.dataset.garageView);
   showToast(`${engines[activeGarageCar.engine].name} INSTALLED`);
@@ -2736,6 +2923,17 @@ nosButton.addEventListener('click', () => {
   showToast(installing ? `${kit.shotHp} HP NOS SYSTEM INSTALLED` : 'NOS BOTTLE REFILLED');
 });
 
+airBoostButton.addEventListener('click', () => {
+  const kit = inductionKits[activeGarageCar.inductionKit];
+  if (kit.type !== 'compressed-air') return;
+  const cost = compressedAirRefillCost(activeGarageCar.airCharge, kit.capacitySeconds, kit.refillCost);
+  if (cost === 0 || cost > garageState.credits) return;
+  garageState.credits -= cost;
+  activeGarageCar.airCharge = kit.capacitySeconds;
+  refreshGarage();
+  showToast('COMPRESSED-AIR BOTTLE REFILLED');
+});
+
 repairButton.addEventListener('click', () => {
   const cost = repairCost(activeGarageCar);
   if (cost > garageState.credits) {
@@ -2748,6 +2946,18 @@ repairButton.addEventListener('click', () => {
   showToast('CAR REPAIRED · READY TO RACE');
 });
 
+sellCarButton.addEventListener('click', () => {
+  if (garageState.cars.length <= 1) return;
+  const soldCarId = activeGarageCar.id;
+  const saleValue = carResaleValue(activeGarageCar);
+  garageState.cars = garageState.cars.filter((carState) => carState.id !== soldCarId);
+  garageState.credits += saleValue;
+  if (garageState.activeCar === soldCarId) garageState.activeCar = garageState.cars[0].id;
+  refreshGarage();
+  renderMarket(document.querySelector('[data-garage-view].active')?.dataset.garageView);
+  showToast(`CAR SOLD · +€${saleValue.toLocaleString('en-US')}`);
+});
+
 marketList.addEventListener('click', (event) => {
   const button = event.target.closest('[data-buy-car]');
   if (!button || button.disabled) return;
@@ -2756,18 +2966,30 @@ marketList.addEventListener('click', (event) => {
   const listing = used ? junkyardListings.find((item) => item.id === id) : { price: dealershipPrices[id] ?? 178000, condition: 100 };
   if (!listing || garageState.credits < listing.price || garageState.cars.some((carState) => carState.id === id)) return;
   const definition = vehicles[id];
+  const build = used ? garageState.salvageBuilds[id] : null;
+  const engine = build && engines[build.engine] ? build.engine : definition.stockEngine;
+  const inductionKit = build && inductionKits[build.inductionKit]
+    ? build.inductionKit
+    : legacyInductionKit(definition.stockInduction);
+  const kit = inductionKits[inductionKit];
+  const nosKit = build && nitrousKits[build.nosKit] ? build.nosKit : 'nos-100';
+  const nosCapacity = nitrousKits[nosKit].capacitySeconds;
   garageState.credits -= listing.price;
   const newCar = {
     id,
     condition: listing.condition,
-    engine: definition.stockEngine,
-    induction: definition.stockInduction,
-    inductionKit: legacyInductionKit(definition.stockInduction),
-    nosKit: 'nos-100',
-    transmission: createTransmission(),
-    nosInstalled: false,
-    nosCharge: 0,
-    tune: normalizeTune(undefined, { ...defaultTune, ...definition.factoryTune })
+    engine,
+    induction: kit.type,
+    inductionKit,
+    nosKit,
+    transmission: createTransmission(build?.transmission?.type, build?.transmission?.ratios),
+    ...normalizeNos(build?.nosInstalled, build?.nosCharge, nosCapacity),
+    ...normalizeCompressedAir(
+      kit.type === 'compressed-air',
+      build?.airCharge ?? (kit.type === 'compressed-air' ? kit.capacitySeconds : 0),
+      kit.capacitySeconds ?? 10
+    ),
+    tune: normalizeTune(build?.tune, { ...defaultTune, ...definition.factoryTune })
   };
   garageState.cars.push(newCar);
   garageState.activeCar = id;

@@ -89,6 +89,24 @@ test('front and rear differentials both produce distinct driven-axle behavior', 
   assert.deepEqual(calculateDrivetrainSplit('awd'), { front: 0.5, rear: 0.5 });
 });
 
+test('AWD offers rear- and front-biased torque splits through 90:10', () => {
+  const expectedSplits = [
+    ['awd-rear', 0.4, 0.6],
+    ['awd-front-60', 0.6, 0.4],
+    ['awd-rear-70', 0.3, 0.7],
+    ['awd-front-70', 0.7, 0.3],
+    ['awd-rear-80', 0.2, 0.8],
+    ['awd-front-80', 0.8, 0.2],
+    ['awd-rear-90', 0.1, 0.9],
+    ['awd-front-90', 0.9, 0.1]
+  ];
+  for (const [layout, front, rear] of expectedSplits) {
+    const split = calculateDrivetrainSplit(layout);
+    assert.deepEqual(split, { front, rear });
+    assert.equal(split.front + split.rear, 1);
+  }
+});
+
 test('welded differential scrub is bounded and does not inject a destabilizing yaw moment', () => {
   const coasting = calculateAxleForces(axleSetup({
     lateralVelocity: 4,

@@ -210,6 +210,9 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .nos-meter strong{color:rgba(255,255,255,.74);font:7px 'DM Mono',monospace;text-align:right;white-space:nowrap}
 .nos-meter[data-active="true"]>i>b{background:var(--acid);box-shadow:0 0 9px var(--acid)}
 .nos-meter[data-active="true"] strong{color:var(--acid)}
+.air-meter>i>b{background:#ffb36b;box-shadow:0 0 7px rgba(255,179,107,.8)}
+.air-meter[data-active="true"]>i>b{background:var(--acid);box-shadow:0 0 9px var(--acid)}
+.sell-car-button{margin:0 0 8px;border-color:rgba(255,155,122,.55)!important;background:rgba(255,155,122,.08)!important;color:#ffad92!important}
 .nos-garage-detail{max-width:440px;margin:6px 0;color:rgba(255,255,255,.54);font:8px/1.6 'DM Mono',monospace;letter-spacing:.06em}
 .touch-actions .nos-touch-control{color:#75e8ff;border-color:rgba(117,232,255,.65)}
 .topbar-actions{display:flex;align-items:center;gap:6px}
