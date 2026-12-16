@@ -19,6 +19,7 @@ import { consumeNos, normalizeNos, nosRefillCost } from './nitrous.js';
 import { createTransmission, gearSpeedLimit, gearboxTypes } from './transmission.js';
 import { accumulateFixedSteps } from './simulation-clock.js';
 import { DEFAULT_GAME_SETTINGS, normalizeGameSettings } from './game-settings.js';
+import { bilinearUpscaleFragmentShader, fsr1EasuFragmentShader, upscaleVertexShader } from './fsr1-upscaler.js';
 import {
   calculateAxleForces,
   calculateDrivetrainSplit,
@@ -140,20 +141,31 @@ scene.fog = new THREE.FogExp2(0x9baea9, 0.00155);
 const camera = new THREE.PerspectiveCamera(gameSettings.cameraFov, innerWidth / innerHeight, 0.1, 2000);
 camera.position.set(0, 9, 21);
 
-function pixelRatioFor(renderer) {
+function maximumRenderEdge(renderer) {
+  const gl = renderer.getContext();
+  const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  return Math.min(
+    renderer.capabilities.maxTextureSize,
+    gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+    viewport[0],
+    viewport[1],
+    16384
+  );
+}
+
+function displayPixelRatioFor(renderer) {
   const displayRatio = Math.min(window.devicePixelRatio || 1, 2);
-  const maximumEdge = Math.min(renderer.capabilities.maxTextureSize, 8192);
-  const hardwareLimit = maximumEdge / Math.max(innerWidth, innerHeight);
-  return Math.min(displayRatio * gameSettings.renderScale, 4, Math.max(0.25, hardwareLimit));
+  const hardwareLimit = maximumRenderEdge(renderer) / Math.max(innerWidth, innerHeight);
+  return Math.min(displayRatio, hardwareLimit);
 }
 
 function createRenderer(targetCanvas) {
   const nextRenderer = new THREE.WebGLRenderer({
     canvas: targetCanvas,
-    antialias: gameSettings.antialias,
+    antialias: false,
     powerPreference: 'high-performance'
   });
-  nextRenderer.setPixelRatio(pixelRatioFor(nextRenderer));
+  nextRenderer.setPixelRatio(displayPixelRatioFor(nextRenderer));
   nextRenderer.setSize(innerWidth, innerHeight);
   nextRenderer.shadowMap.enabled = gameSettings.shadows !== 'off';
   nextRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -164,6 +176,87 @@ function createRenderer(targetCanvas) {
 }
 
 let renderer = createRenderer(canvas);
+function createSceneRenderTarget() {
+  const target = new THREE.WebGLRenderTarget(1, 1, {
+    format: THREE.RGBAFormat,
+    minFilter: gameSettings.upscaler === 'fsr1' ? THREE.NearestFilter : THREE.LinearFilter,
+    magFilter: gameSettings.upscaler === 'fsr1' ? THREE.NearestFilter : THREE.LinearFilter,
+    depthBuffer: true,
+    stencilBuffer: false
+  });
+  const maxSamples = renderer.getContext().getParameter(renderer.getContext().MAX_SAMPLES);
+  target.samples = gameSettings.antialias ? Math.min(4, maxSamples) : 0;
+  return target;
+}
+
+let sceneRenderTarget = createSceneRenderTarget();
+const upscaleScene = new THREE.Scene();
+const upscaleCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const upscaleMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uInput: { value: sceneRenderTarget.texture },
+    uInputSize: { value: new THREE.Vector2(1, 1) },
+    uOutputSize: { value: new THREE.Vector2(1, 1) }
+  },
+  vertexShader: upscaleVertexShader,
+  fragmentShader: bilinearUpscaleFragmentShader,
+  depthTest: false,
+  depthWrite: false,
+  toneMapped: false
+});
+const upscaleQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), upscaleMaterial);
+upscaleScene.add(upscaleQuad);
+let lastRenderDimensions = { inputWidth: 1, inputHeight: 1, outputWidth: 1, outputHeight: 1 };
+
+function recreateSceneRenderTarget() {
+  sceneRenderTarget.dispose();
+  sceneRenderTarget = createSceneRenderTarget();
+  upscaleMaterial.uniforms.uInput.value = sceneRenderTarget.texture;
+  upscaleMaterial.fragmentShader = gameSettings.upscaler === 'fsr1'
+    ? fsr1EasuFragmentShader
+    : bilinearUpscaleFragmentShader;
+  upscaleMaterial.needsUpdate = true;
+}
+
+function resizeRenderTargets() {
+  renderer.setPixelRatio(displayPixelRatioFor(renderer));
+  renderer.setSize(innerWidth, innerHeight);
+  const outputSize = renderer.getDrawingBufferSize(new THREE.Vector2());
+  const maxEdge = maximumRenderEdge(renderer);
+  const targetScale = Math.min(gameSettings.renderScale, maxEdge / Math.max(outputSize.x, outputSize.y));
+  const inputWidth = Math.max(1, Math.floor(outputSize.x * targetScale));
+  const inputHeight = Math.max(1, Math.floor(outputSize.y * targetScale));
+  sceneRenderTarget.setSize(inputWidth, inputHeight);
+  upscaleMaterial.uniforms.uInputSize.value.set(inputWidth, inputHeight);
+  upscaleMaterial.uniforms.uOutputSize.value.copy(outputSize);
+  lastRenderDimensions = { inputWidth, inputHeight, outputWidth: outputSize.x, outputHeight: outputSize.y };
+}
+
+function renderFrame() {
+  renderer.setRenderTarget(sceneRenderTarget);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  renderer.render(upscaleScene, upscaleCamera);
+}
+
+function applyTextureFiltering() {
+  const minFilter = gameSettings.textureFiltering === 'trilinear'
+    ? THREE.LinearMipmapLinearFilter
+    : THREE.LinearFilter;
+  scene.traverse((object) => {
+    if (!object.material) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      for (const value of Object.values(material)) {
+        if (!value?.isTexture) continue;
+        value.generateMipmaps = gameSettings.textureFiltering === 'trilinear';
+        value.minFilter = minFilter;
+        value.magFilter = THREE.LinearFilter;
+        value.needsUpdate = true;
+      }
+    }
+  });
+}
 
 scene.add(new THREE.HemisphereLight(0xe4f1ed, 0x263823, 2.0));
 const sun = new THREE.DirectionalLight(0xffefd4, 3.2);
@@ -192,25 +285,12 @@ function updateShadowSettings() {
   }
 }
 
-function recreateRenderer() {
-  const replacementCanvas = document.createElement('canvas');
-  replacementCanvas.id = 'game';
-  const replacementRenderer = createRenderer(replacementCanvas);
-  sun.shadow.map?.dispose();
-  sun.shadow.map = null;
-  canvas.replaceWith(replacementCanvas);
-  const previousRenderer = renderer;
-  canvas = replacementCanvas;
-  renderer = replacementRenderer;
-  previousRenderer.dispose();
-}
-
-function applyGraphicsSettings(previousAntialias) {
-  if (previousAntialias !== gameSettings.antialias) recreateRenderer();
-  else {
-    renderer.setPixelRatio(pixelRatioFor(renderer));
-    renderer.setSize(innerWidth, innerHeight);
+function applyGraphicsSettings(previousSettings) {
+  if (previousSettings.antialias !== gameSettings.antialias ||
+      previousSettings.upscaler !== gameSettings.upscaler) {
+    recreateSceneRenderTarget();
   }
+  resizeRenderTargets();
   updateShadowSettings();
   camera.fov = gameSettings.cameraFov;
   camera.updateProjectionMatrix();
@@ -218,9 +298,14 @@ function applyGraphicsSettings(previousAntialias) {
 }
 
 function updateGraphicsStatus() {
-  const ratio = renderer.getPixelRatio();
-  const msaa = renderer.getContext().getContextAttributes()?.antialias;
-  settingsGraphicsStatus.textContent = `Rendering at ${Math.round(ratio * 100)}% · ${Math.round(innerWidth * ratio)}×${Math.round(innerHeight * ratio)} · MSAA ${msaa ? 'ON' : 'OFF'}. Browser upscaling is bilinear; resolution is GPU-capped (up to 8K). Frame pacing is browser/display-managed.`;
+  const { inputWidth, inputHeight, outputWidth, outputHeight } = lastRenderDimensions;
+  const edgeLimit = maximumRenderEdge(renderer);
+  const renderScale = (inputWidth / outputWidth).toFixed(2);
+  const method = gameSettings.upscaler === 'fsr1' ? 'FSR 1 EASU' : 'bilinear';
+  const aa = sceneRenderTarget.samples ? `${sceneRenderTarget.samples}× MSAA` : 'MSAA off';
+  const limited = gameSettings.renderScale > inputWidth / outputWidth ? ' · capped by GPU edge limit' : '';
+  const maximumResolution = edgeLimit >= 16384 ? '16K-capable' : '16K not supported on this GPU';
+  settingsGraphicsStatus.textContent = `${method} · scene ${inputWidth}×${inputHeight} (${renderScale}×) → output ${outputWidth}×${outputHeight} · ${aa}${limited}. GPU edge cap: ${edgeLimit.toLocaleString()}px · ${maximumResolution}.`;
 }
 
 const storedTrackId = readLocalStorage('nordschleife-track');
@@ -1652,6 +1737,8 @@ const qualityPresets = {
 function syncSettingsControls() {
   document.querySelector('#settings-quality').value = gameSettings.quality;
   document.querySelector('#settings-render-scale').value = String(gameSettings.renderScale);
+  document.querySelector('#settings-upscaler').value = gameSettings.upscaler;
+  document.querySelector('#settings-texture-filtering').value = gameSettings.textureFiltering;
   document.querySelector('#settings-antialias').value = gameSettings.antialias ? 'on' : 'off';
   document.querySelector('#settings-shadows').value = gameSettings.shadows;
   document.querySelector('#settings-volume').value = String(Math.round(gameSettings.engineVolume * 100));
@@ -1674,10 +1761,12 @@ function commitGameSettings(nextSettings) {
   gameSettings = normalizeGameSettings(nextSettings);
   const graphicsChanged = previousSettings.renderScale !== gameSettings.renderScale ||
     previousSettings.antialias !== gameSettings.antialias ||
+    previousSettings.upscaler !== gameSettings.upscaler ||
     previousSettings.shadows !== gameSettings.shadows ||
     previousSettings.cameraFov !== gameSettings.cameraFov;
   try {
-    if (graphicsChanged) applyGraphicsSettings(previousSettings.antialias);
+    if (graphicsChanged) applyGraphicsSettings(previousSettings);
+    if (previousSettings.textureFiltering !== gameSettings.textureFiltering) applyTextureFiltering();
     soundEnabled = gameSettings.soundEnabled;
     syncSettingsControls();
     saveGameSettings();
@@ -1694,6 +1783,8 @@ function commitGameSettings(nextSettings) {
 function readSettingsControls(changedControlId) {
   const updated = { ...gameSettings };
   updated.renderScale = Number(document.querySelector('#settings-render-scale').value);
+  updated.upscaler = document.querySelector('#settings-upscaler').value;
+  updated.textureFiltering = document.querySelector('#settings-texture-filtering').value;
   updated.antialias = document.querySelector('#settings-antialias').value === 'on';
   updated.shadows = document.querySelector('#settings-shadows').value;
   updated.engineVolume = Number(document.querySelector('#settings-volume').value) / 100;
@@ -1701,7 +1792,7 @@ function readSettingsControls(changedControlId) {
   updated.steeringSensitivity = Number(document.querySelector('#settings-steering').value);
   updated.cameraFov = Number(document.querySelector('#settings-fov').value);
   updated.hudScale = Number(document.querySelector('#settings-hud-scale').value);
-  if (['settings-render-scale', 'settings-antialias', 'settings-shadows'].includes(changedControlId)) updated.quality = 'custom';
+  if (['settings-render-scale', 'settings-upscaler', 'settings-antialias', 'settings-shadows'].includes(changedControlId)) updated.quality = 'custom';
   commitGameSettings(updated);
 }
 
@@ -2696,7 +2787,8 @@ createTuningControls();
 refreshGarage();
 setGarageView('race');
 syncSettingsControls();
-applyGraphicsSettings(gameSettings.antialias);
+applyGraphicsSettings(gameSettings);
+applyTextureFiltering();
 
 document.querySelector('#settings-quality').addEventListener('change', (event) => {
   const preset = qualityPresets[event.currentTarget.value];
@@ -2705,6 +2797,8 @@ document.querySelector('#settings-quality').addEventListener('change', (event) =
 });
 for (const controlId of [
   'settings-render-scale',
+  'settings-upscaler',
+  'settings-texture-filtering',
   'settings-antialias',
   'settings-shadows',
   'settings-volume',
@@ -2844,8 +2938,7 @@ window.addEventListener('wheel', (event) => {
 window.addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(pixelRatioFor(renderer));
+  resizeRenderTargets();
   updateGraphicsStatus();
 });
 
@@ -2853,7 +2946,7 @@ car.position.set(0, 0.02, 0);
 car.rotation.y = 0.38;
 setGarageMode(true);
 drawMap();
-renderer.render(scene, camera);
+renderFrame();
 const simulationStep = 1 / 60;
 let simulationRemainder = 0;
 function animate() {
@@ -2861,6 +2954,6 @@ function animate() {
   const timing = accumulateFixedSteps(simulationRemainder, clock.getDelta(), simulationStep);
   simulationRemainder = timing.remainder;
   for (let step = 0; step < timing.steps; step++) update(simulationStep);
-  renderer.render(scene, camera);
+  renderFrame();
 }
 animate();

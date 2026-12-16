@@ -17,7 +17,7 @@ test('game settings clamp numeric values to supported ranges', () => {
     hudScale: 0.1
   }), {
     ...DEFAULT_GAME_SETTINGS,
-    renderScale: 2,
+    renderScale: 4,
     engineVolume: 0,
     steeringSensitivity: 0.6,
     cameraFov: 82,
@@ -31,4 +31,17 @@ test('discrete settings normalize to selectable menu values', () => {
   assert.equal(settings.steeringSensitivity, 1);
   assert.equal(settings.cameraFov, 66);
   assert.equal(settings.hudScale, 1.1);
+});
+
+test('upscalers and texture filtering only accept implemented browser modes', () => {
+  assert.deepEqual(normalizeGameSettings({
+    upscaler: 'dlss',
+    textureFiltering: 'anisotropic'
+  }), DEFAULT_GAME_SETTINGS);
+  assert.equal(normalizeGameSettings({ upscaler: 'fsr1' }).upscaler, 'fsr1');
+  assert.equal(normalizeGameSettings({ textureFiltering: 'bilinear' }).textureFiltering, 'bilinear');
+});
+
+test('4x render scaling supports the 16K supersampling setting', () => {
+  assert.equal(normalizeGameSettings({ renderScale: 4 }).renderScale, 4);
 });
