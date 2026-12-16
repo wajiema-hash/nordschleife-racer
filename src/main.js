@@ -826,6 +826,12 @@ function buildCarModel(parent, paint, modelId = '911') {
   const beltY = 1.02;
   const roofHalfWidth = profile.cabinWidth * 0.82;
   const beltHalfWidth = profile.cabinWidth;
+  if (profile.bodyStyle === 'wagon') {
+    part(new THREE.BoxGeometry(roofHalfWidth * 2, 0.075, profile.cabinLength * 0.76), paint, [0, roofY, profile.cabinZ - profile.cabinLength * 0.035]);
+    for (const sign of [-1, 1]) {
+      part(new THREE.BoxGeometry(0.035, 0.055, profile.cabinLength * 0.76), rimMat, [sign * roofHalfWidth * 0.78, roofY + 0.045, profile.cabinZ - profile.cabinLength * 0.035]);
+    }
+  }
   const canopy = part(new THREE.SphereGeometry(1, 20, 12), glassMat, [0, roofY - 0.2, profile.cabinZ]);
   canopy.scale.set(roofHalfWidth, 0.23 * profile.roofHeight, profile.cabinLength * 0.39);
   carQuad(parent, [
@@ -909,6 +915,12 @@ function buildCarModel(parent, paint, modelId = '911') {
     }
   }
   if (profile.tail === 'lightbar') part(new THREE.BoxGeometry(0.82, 0.07, 0.08), redMat, [0, 0.87, rearZ - 0.015]);
+  if (profile.tail === 'wagon-bar') {
+    part(new THREE.BoxGeometry(1.42, 0.13, 0.08), redMat, [0, 0.89, rearZ - 0.015]);
+    part(new THREE.BoxGeometry(0.13, 0.25, 0.08), redMat, [-0.69, 0.76, rearZ - 0.015]);
+    part(new THREE.BoxGeometry(0.13, 0.25, 0.08), redMat, [0.69, 0.76, rearZ - 0.015]);
+    part(new THREE.BoxGeometry(profile.cabinWidth * 1.45, 0.12, 0.09), darkMat, [0, 0.96, rearZ + 0.08]);
+  }
 
   const frontAxleZ = profile.wheelbase;
   const rearAxleZ = -profile.wheelbase;

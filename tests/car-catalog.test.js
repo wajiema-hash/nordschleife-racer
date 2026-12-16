@@ -3,23 +3,24 @@ import assert from 'node:assert/strict';
 import { dealershipPrices, modelProfiles, vehicles } from '../src/car-catalog.js';
 import { engines } from '../src/powertrain-catalog.js';
 
-test('roster has 5 cars in every class while preserving GT3 and GT4 counts', () => {
+test('roster has at least 10 cars in every class while preserving the original roster', () => {
   const counts = Object.values(vehicles).reduce((result, { className }) => {
     result[className] = (result[className] ?? 0) + 1;
     return result;
   }, {});
-  assert.equal(Object.keys(vehicles).length, 66);
-  assert.equal(counts.GT3, 7);
-  assert.equal(counts.GT4, 5);
+  assert.equal(Object.keys(vehicles).length, 110);
+  assert.equal(counts.GT3, 10);
+  assert.equal(counts.GT4, 10);
   assert.equal(Object.keys(counts).length, 11);
   assert.equal(counts.RALLY, 10);
   for (const [className, count] of Object.entries(counts)) {
-    assert.ok(count >= 5, `${className} has only ${count} cars`);
+    assert.ok(count >= 10, `${className} has only ${count} cars`);
   }
 });
 
-test('each car has its own model, compatible stock powertrain, price, and factory setup', () => {
+test('cars have compatible stock powertrains, complete factory setups, and no model is shared over four times', () => {
   const uniqueFactoryTunes = new Set();
+  const modelUseCounts = new Map();
   for (const [id, car] of Object.entries(vehicles)) {
     assert.ok(modelProfiles[car.model], `${id} has no model profile`);
     assert.ok(engines[car.stockEngine], `${id} has an unknown stock engine`);
@@ -27,8 +28,23 @@ test('each car has its own model, compatible stock powertrain, price, and factor
     assert.ok(dealershipPrices[id] > 0, `${id} has no dealership price`);
     assert.ok(car.factoryTune && Object.keys(car.factoryTune).length >= 8, `${id} needs a complete factory setup`);
     uniqueFactoryTunes.add(JSON.stringify(car.factoryTune));
+    modelUseCounts.set(car.model, (modelUseCounts.get(car.model) ?? 0) + 1);
   }
   assert.equal(uniqueFactoryTunes.size, Object.keys(vehicles).length);
+  for (const [model, count] of modelUseCounts) {
+    assert.ok(count <= 4, `${model} is used by ${count} cars`);
+  }
+});
+
+test('Audi RS6 C6 Avant has a dedicated wagon profile and factory twin-turbo V10', () => {
+  const rs6 = vehicles['audi-rs6-c6-avant'];
+  assert.ok(rs6);
+  assert.equal(rs6.className, 'TOURING');
+  assert.equal(rs6.stockEngine, 'audi-5.0-v10tt');
+  assert.equal(engines[rs6.stockEngine].layout, 'V10');
+  assert.equal(rs6.stockInduction, 'turbo');
+  assert.equal(modelProfiles[rs6.model].bodyStyle, 'wagon');
+  assert.equal(modelProfiles[rs6.model].tail, 'wagon-bar');
 });
 
 test('JDM touge and rally raid cars are available without removing existing cars', () => {

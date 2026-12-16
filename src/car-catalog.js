@@ -135,8 +135,168 @@ const carEntries = [
   ['ford-escort-cosworth-rally', { name: 'FORD ESCORT COSWORTH RALLY', className: 'RALLY', color: 0xe7e2d6, model: 'escortRally', maxSpeed: 80, acceleration: 7.2, braking: 12, maxLateralG: 1.13, mass: 1250, frontWeight: 0.56, steeringLock: 0.66, power: 227, price: 67000, stockEngine: 'ford-yb-cosworth', stockInduction: 'turbo', factoryTune: { ecu: 2, intake: 2, exhaust: 3, boost: 2, compound: 1, pressure: 23, tireWidth: 265, springRate: -10, damper: 39, antiRollBar: 28, rideHeight: 128, camber: -1, driveLayout: 3, frontDiffType: 1, frontDiffLock: 60, rearDiffType: 2, rearDiffLock: 68, finalDrive: 1.12, gearSpacing: 0.92, brakeBias: 61, frontDownforce: 12, rearDownforce: 20, wingAngle: 6 } }]
 ];
 
-export const vehicles = Object.fromEntries(carEntries);
-export const dealershipPrices = Object.fromEntries(carEntries.map(([id, vehicle]) => [id, vehicle.price]));
+const carClassStats = {
+  CUP: { maxSpeed: 68, acceleration: 6.1, braking: 11.1, maxLateralG: 1.04, steeringLock: 0.61 },
+  GT3: { maxSpeed: 92, acceleration: 8.5, braking: 13.8, maxLateralG: 1.36, steeringLock: 0.54 },
+  GT4: { maxSpeed: 80, acceleration: 7.1, braking: 12.2, maxLateralG: 1.16, steeringLock: 0.57 },
+  GTE: { maxSpeed: 91, acceleration: 8.4, braking: 14.1, maxLateralG: 1.37, steeringLock: 0.53 },
+  HYPERCAR: { maxSpeed: 100, acceleration: 9.2, braking: 14.8, maxLateralG: 1.48, steeringLock: 0.51 },
+  LMGT3: { maxSpeed: 88, acceleration: 8.1, braking: 13.4, maxLateralG: 1.28, steeringLock: 0.54 },
+  LMP2: { maxSpeed: 96, acceleration: 8.9, braking: 14.4, maxLateralG: 1.43, steeringLock: 0.5 },
+  'SPORTS CAR': { maxSpeed: 76, acceleration: 6.8, braking: 11.3, maxLateralG: 1.1, steeringLock: 0.59 },
+  SUPERCAR: { maxSpeed: 95, acceleration: 8.9, braking: 14.2, maxLateralG: 1.41, steeringLock: 0.53 },
+  TOURING: { maxSpeed: 76, acceleration: 6.9, braking: 12.1, maxLateralG: 1.14, steeringLock: 0.59 }
+};
+
+const expandedCarRows = [
+  // CUP
+  ['honda-civic-type-r-cup', 'HONDA CIVIC TYPE R CUP', 'CUP', 0x315a48, 'civic', 'honda-k20a', 'turbo', 320, 1280, 68000, 0.61, 1],
+  ['porsche-718-cayman-gt4-clubsport', 'PORSCHE 718 CAYMAN GT4 CLUBSPORT CUP', 'CUP', 0xb9a52a, 'cayman', 'porsche-mezger', 'na', 425, 1260, 112000, 0.43, 0],
+  ['bmw-m4-gt4-cup', 'BMW M4 GT4 CUP', 'CUP', 0x2d4d7b, 'm4', 'bmw-s54b32', 'na', 430, 1320, 105000, 0.48, 0],
+  ['toyota-supra-cup', 'TOYOTA GR SUPRA CUP', 'CUP', 0x9b262a, 'supra', 'toyota-2jz-gte', 'turbo', 360, 1325, 93000, 0.53, 0],
+  ['alpine-a110-cup', 'ALPINE A110 CUP', 'CUP', 0x2c8198, 'alpine', 'renault-f4rt', 'turbo', 300, 1080, 76000, 0.44, 0],
+  // GT3
+  ['ferrari-296-gt3', 'FERRARI 296 GT3', 'GT3', 0xbf252e, 'ferrari296', 'ferrari-f154', 'turbo', 600, 1250, 295000, 0.44, 0],
+  ['lamborghini-huracan-gt3-evo2', 'LAMBORGHINI HURACAN GT3 EVO2', 'GT3', 0x6d8d35, 'lamborghini', 'lamborghini-v10', 'na', 585, 1260, 280000, 0.43, 0],
+  ['aston-martin-vantage-gt3', 'ASTON MARTIN VANTAGE GT3', 'GT3', 0x17634e, 'aston', 'mercedes-m156', 'na', 535, 1300, 260000, 0.46, 0],
+  // GT4
+  ['bmw-m4-gt4', 'BMW M4 GT4', 'GT4', 0x27558f, 'm4', 'bmw-s54b32', 'na', 430, 1430, 128000, 0.51, 0],
+  ['mercedes-amg-gt4', 'MERCEDES-AMG GT4', 'GT4', 0x6d2528, 'amg', 'mercedes-m156', 'na', 450, 1450, 138000, 0.53, 0],
+  ['mclaren-artura-gt4', 'MCLAREN ARTURA GT4', 'GT4', 0xdaa52e, 'mclaren', 'mclaren-m838t', 'turbo', 430, 1300, 188000, 0.44, 0],
+  ['toyota-gr86-gt4', 'TOYOTA GR86 GT4', 'GT4', 0xe5e2d8, 'gr86', 'toyota-3s-gte', 'turbo', 360, 1250, 95000, 0.53, 0],
+  ['nissan-z-gt4', 'NISSAN Z GT4', 'GT4', 0x2b758f, 'nissanZ', 'nissan-vr38dett', 'turbo', 450, 1420, 145000, 0.54, 0],
+  // GTE
+  ['bmw-m8-gte', 'BMW M8 GTE', 'GTE', 0x24528a, 'm4', 'bmw-s85b50', 'na', 500, 1250, 270000, 0.47, 0],
+  ['ferrari-458-gte', 'FERRARI 458 GTE', 'GTE', 0xb51f28, 'ferrari', 'ferrari-f136', 'na', 500, 1245, 265000, 0.44, 0],
+  ['porsche-911-rsr-2017', 'PORSCHE 911 RSR (2017) GTE', 'GTE', 0xc3bca9, 'porscheRsr', 'porsche-mezger', 'na', 510, 1240, 290000, 0.42, 0],
+  ['chevrolet-corvette-c7r', 'CHEVROLET CORVETTE C7.R GTE', 'GTE', 0x168355, 'corvette', 'gm-ls7', 'na', 500, 1240, 250000, 0.43, 0],
+  ['aston-martin-vantage-gte-2016', 'ASTON MARTIN VANTAGE GTE (2016)', 'GTE', 0x176b53, 'astonGte', 'mercedes-m156', 'na', 500, 1250, 255000, 0.46, 0],
+  // HYPERCAR
+  ['cadillac-v-series-r', 'CADILLAC V-SERIES.R HYPERCAR', 'HYPERCAR', 0x343b42, 'hypercar', 'gm-lt1-gen5', 'na', 670, 1030, 1200000, 0.46, 0],
+  ['bmw-m-hybrid-v8', 'BMW M HYBRID V8', 'HYPERCAR', 0x224a7d, 'gr010', 'bmw-s85b50', 'turbo', 670, 1030, 1180000, 0.45, 0],
+  ['alpine-a424', 'ALPINE A424 HYPERCAR', 'HYPERCAR', 0x2784a0, 'prototype', 'nissan-vr38dett', 'turbo', 670, 1030, 1120000, 0.45, 0],
+  ['aston-martin-valkyrie-amr-lmh', 'ASTON MARTIN VALKYRIE AMR-LMH', 'HYPERCAR', 0x1d654d, 'ferrari499p', 'cosworth-v12', 'na', 680, 1030, 1450000, 0.43, 0],
+  ['peugeot-9x8-hypercar-2024', 'PEUGEOT 9X8 HYPERCAR (2024)', 'HYPERCAR', 0xaaa79c, 'peugeot9x8', 'peugeot-ep6dts', 'turbo', 680, 1030, 1150000, 0.45, 0],
+  // LMGT3
+  ['mercedes-amg-gt3-lmgt3', 'MERCEDES-AMG GT3 LMGT3', 'LMGT3', 0x7b232a, 'amg', 'mercedes-m156', 'na', 550, 1320, 235000, 0.48, 0],
+  ['mclaren-720s-lmgt3', 'MCLAREN 720S LMGT3', 'LMGT3', 0xe0a12a, 'mclaren', 'mclaren-m838t', 'turbo', 550, 1320, 250000, 0.44, 0],
+  ['corvette-z06-lmgt3', 'CHEVROLET CORVETTE Z06 LMGT3', 'LMGT3', 0x18805a, 'corvette', 'gm-lt1-gen5', 'na', 550, 1330, 235000, 0.44, 0],
+  ['ford-mustang-lmgt3', 'FORD MUSTANG LMGT3', 'LMGT3', 0x294e82, 'mustang', 'ford-5.0-coyote', 'na', 550, 1360, 220000, 0.53, 0],
+  ['aston-martin-vantage-lmgt3-2024', 'ASTON MARTIN VANTAGE LMGT3 (2024)', 'LMGT3', 0x17614c, 'aston', 'mercedes-m156', 'na', 550, 1330, 240000, 0.48, 0],
+  // LMP2
+  ['oreca-07-gibson-2', 'ORECA 07 GIBSON LMP2 #2', 'LMP2', 0xb5b7b3, 'oreca', 'v8-6.2', 'na', 600, 930, 520000, 0.46, 0],
+  ['ligier-js-p217-nissan', 'LIGIER JS P217 NISSAN LMP2', 'LMP2', 0x47638b, 'ligier', 'nissan-vr38dett', 'turbo', 600, 930, 495000, 0.46, 0],
+  ['dallara-p217-judd', 'DALLARA P217 JUDD LMP2', 'LMP2', 0xc8c7c1, 'dallaraP217', 'gm-ls3', 'na', 600, 930, 510000, 0.45, 0],
+  ['alpine-a470-lmp2', 'ALPINE A470 LMP2', 'LMP2', 0x2b7690, 'prototype', 'nissan-vr38dett', 'turbo', 600, 930, 490000, 0.46, 0],
+  ['oreca-07-lmp2-24', 'ORECA 07 LMP2 (2024)', 'LMP2', 0x273c61, 'oreca', 'v8-6.2', 'na', 600, 930, 525000, 0.46, 0],
+  // SPORTS CAR
+  ['honda-nsx-type-s', 'HONDA NSX TYPE S', 'SPORTS CAR', 0xb72830, 'audi', 'honda-c30a', 'na', 600, 1725, 169000, 0.43, 3],
+  // SUPERCAR
+  ['nissan-gt-r-nismo-road', 'NISSAN GT-R NISMO (ROAD)', 'SUPERCAR', 0x42494e, 'gtr', 'nissan-vr38dett', 'turbo', 600, 1720, 218000, 0.55, 3],
+  ['honda-nsx-type-s-supercar', 'HONDA NSX TYPE S', 'SUPERCAR', 0xc12d33, 'audi', 'honda-c30a', 'na', 600, 1725, 169000, 0.43, 3],
+  ['aston-martin-db12', 'ASTON MARTIN DB12', 'SUPERCAR', 0x185442, 'aston', 'mercedes-m156', 'na', 671, 1685, 245000, 0.48, 0],
+  ['maserati-mc20', 'MASERATI MC20', 'SUPERCAR', 0x3e7e8e, 'ferrari296', 'maserati-f136', 'turbo', 621, 1500, 235000, 0.41, 0],
+  ['lotus-evija', 'LOTUS EVIJA', 'SUPERCAR', 0x9aa59b, 'lotus', 'v8-6.2', 'na', 900, 1880, 2100000, 0.43, 3],
+  // TOURING, including the requested C6 Avant.
+  ['audi-rs6-c6-avant', 'AUDI RS6 C6 AVANT V10 TWIN-TURBO', 'TOURING', 0x9ca3a4, 'audiRs6C6Avant', 'audi-5.0-v10tt', 'turbo', 580, 2025, 98000, 0.58, 2],
+  ['bmw-m5-e60-touring', 'BMW M5 E60 TOURING', 'TOURING', 0x283f68, 'm3', 'bmw-s85b50', 'na', 507, 1980, 72000, 0.56, 0],
+  ['audi-rs4-b7-avant', 'AUDI RS4 B7 AVANT', 'TOURING', 0x333b43, 'm3', 'audi-4.2-v8', 'na', 420, 1710, 62000, 0.58, 2],
+  ['mercedes-e55-amg-wagon', 'MERCEDES-BENZ E55 AMG WAGON', 'TOURING', 0x48515a, 'amg', 'mercedes-m113k', 'supercharger', 469, 1890, 68000, 0.56, 0],
+  ['volvo-v70r', 'VOLVO V70 R AWD', 'TOURING', 0x456087, 'civic', 'volvo-b230ft', 'turbo', 300, 1660, 41000, 0.59, 3]
+];
+
+function stableHash(value) {
+  let hash = 2166136261;
+  for (const character of value) {
+    hash ^= character.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function variantModelProfile(modelId, baseId, carName) {
+  const base = modelProfiles[baseId];
+  const hash = stableHash(modelId);
+  const dimension = (shift, scale = 0.08) => 1 + (((hash >>> shift) & 15) / 15 - 0.5) * scale;
+  return {
+    ...base,
+    name: `${carName} body`,
+    length: base.length * dimension(0, 0.05),
+    roofHeight: base.roofHeight * dimension(4, 0.08),
+    cabinWidth: base.cabinWidth * dimension(8, 0.06),
+    cabinLength: base.cabinLength * dimension(12, 0.08),
+    cabinZ: base.cabinZ + (((hash >>> 16) & 7) - 3) * 0.012,
+    wheelbase: base.wheelbase * dimension(20, 0.05),
+    track: base.track * dimension(24, 0.05),
+    widths: base.widths.map((width, index) => width * (1 + (((hash >>> (index % 4 * 4)) & 15) / 15 - 0.5) * 0.06))
+  };
+}
+
+const expandedCarEntries = expandedCarRows.map(([
+  id, name, className, color, baseModel, stockEngine, stockInduction, power, mass, price, frontWeight, driveLayout
+], index) => {
+  const model = id === 'audi-rs6-c6-avant' ? 'audiRs6C6Avant' : `variant-${id}`;
+  const profile = id === 'audi-rs6-c6-avant'
+    ? {
+      name: 'Audi RS6 C6 Avant V10 sports wagon',
+      length: 1.14, roofHeight: 1.08, cabinWidth: 0.79, cabinLength: 2.45, cabinZ: -0.03,
+      wheelbase: 1.48, track: 1.16,
+      widths: [0.78, 0.99, 1.06, 1.08, 1.06, 1.13, 1.12, 0.86],
+      nose: 'angular', grille: 'wide', tail: 'wagon-bar', side: 'wagon', wing: 'lip', bodyStyle: 'wagon'
+    }
+    : variantModelProfile(model, baseModel, name);
+  modelProfiles[model] = profile;
+  const classStats = carClassStats[className];
+  const drive = driveLayout ?? 0;
+  return [id, {
+    name,
+    className,
+    color,
+    model,
+    maxSpeed: classStats.maxSpeed + ((index % 3) - 1) * 1.2,
+    acceleration: classStats.acceleration + ((index % 4) - 1.5) * 0.12,
+    braking: classStats.braking + (index % 3) * 0.12,
+    maxLateralG: classStats.maxLateralG + (index % 4) * 0.012,
+    mass,
+    frontWeight,
+    steeringLock: classStats.steeringLock,
+    power,
+    price,
+    stockEngine,
+    stockInduction,
+    factoryTune: {
+      ecu: index % 5,
+      intake: index % 7,
+      exhaust: index % 9,
+      camshaft: index % 13 - 5,
+      boost: stockInduction === 'turbo' || stockInduction === 'supercharger' ? Math.min(8, index % 9) : 0,
+      compound: className === 'TOURING' || className === 'CUP' ? 1 : 2,
+      pressure: 24 + index % 8,
+      tireWidth: 245 + index % 20 * 5,
+      springRate: index % 15 - 7,
+      damper: 42 + index % 35,
+      antiRollBar: 35 + index % 30,
+      rideHeight: className === 'TOURING' ? 88 + index % 24 : 82 + index % 22,
+      camber: -1 - index % 18 / 10,
+      driveLayout: drive,
+      frontDiffType: 1,
+      frontDiffLock: 35 + index % 40,
+      rearDiffType: 1,
+      rearDiffLock: 35 + index % 40,
+      finalDrive: Number((0.82 + index * 0.009).toFixed(3)),
+      gearSpacing: Number((0.91 + index % 15 * 0.01).toFixed(2)),
+      brakeBias: 57 + index % 9,
+      brakePressure: 95 + index % 11,
+      frontDownforce: 18 + index % 50,
+      rearDownforce: 20 + index % 55,
+      wingAngle: index % 9
+    }
+  }];
+});
+
+const allCarEntries = [...carEntries, ...expandedCarEntries];
+export const vehicles = Object.fromEntries(allCarEntries);
+export const dealershipPrices = Object.fromEntries(allCarEntries.map(([id, vehicle]) => [id, vehicle.price]));
 export const junkyardListings = [
   { id: 'civic-type-r', price: 11500, condition: 45, description: 'Salvage title · tired turbo · worn suspension' },
   { id: 'm3-sedan', price: 18500, condition: 58, description: 'Track-day shell · knocks under load · rough panels' },
