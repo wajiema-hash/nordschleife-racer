@@ -2094,6 +2094,8 @@ function syncSettingsControls() {
   document.querySelector('#settings-volume-output').value = `${Math.round(gameSettings.engineVolume * 100)}%`;
   document.querySelector('#settings-units').value = gameSettings.speedUnits;
   document.querySelector('#settings-steering').value = String(gameSettings.steeringSensitivity);
+  document.querySelector('#settings-max-steering-angle').value = String(gameSettings.maxSteeringAngle);
+  document.querySelector('#settings-steering-speed').value = String(gameSettings.steeringSpeedSensitivity);
   document.querySelector('#settings-fov').value = String(gameSettings.cameraFov);
   document.querySelector('#settings-hud-scale').value = String(gameSettings.hudScale);
   document.documentElement.style.setProperty('--hud-scale', String(gameSettings.hudScale));
@@ -2176,6 +2178,8 @@ function readSettingsControls(changedControlId) {
   updated.engineVolume = Number(document.querySelector('#settings-volume').value) / 100;
   updated.speedUnits = document.querySelector('#settings-units').value;
   updated.steeringSensitivity = Number(document.querySelector('#settings-steering').value);
+  updated.maxSteeringAngle = Number(document.querySelector('#settings-max-steering-angle').value);
+  updated.steeringSpeedSensitivity = Number(document.querySelector('#settings-steering-speed').value);
   updated.cameraFov = Number(document.querySelector('#settings-fov').value);
   updated.hudScale = Number(document.querySelector('#settings-hud-scale').value);
   if ([
@@ -2689,11 +2693,12 @@ function placeCar(point, dt) {
   car.rotation.set(-grade + THREE.MathUtils.clamp(longitudinalAcceleration * 0.004, -0.08, 0.08), heading, point.bankAngle + THREE.MathUtils.clamp(-lateralAcceleration * 0.004, -0.11, 0.11));
   const wheelSteerAngle = calculateSteeringAngle({
     input: steer,
-    steeringLock: vehicle.steeringLock,
+    steeringLock: THREE.MathUtils.degToRad(gameSettings.maxSteeringAngle),
     speed: Math.abs(speed),
     maxLateralG: vehicle.maxLateralG,
     direction: speed < 0 ? -1 : 1,
-    toe: activeGarageCar.tune.toe
+    toe: activeGarageCar.tune.toe,
+    speedSensitivity: gameSettings.steeringSpeedSensitivity
   });
   for (const wheel of wheelMeshes) {
     wheel.pivot.rotation.y = wheel.isFront ? wheelSteerAngle : 0;
@@ -2859,11 +2864,12 @@ function update(dt) {
     const direction = speedBeforeUpdate < 0 ? -1 : 1;
     const steeringAngle = calculateSteeringAngle({
       input: steer,
-      steeringLock: vehicle.steeringLock,
+      steeringLock: THREE.MathUtils.degToRad(gameSettings.maxSteeringAngle),
       speed: forwardSpeed,
       maxLateralG: vehicle.maxLateralG,
       direction,
-      toe: activeGarageCar.tune.toe
+      toe: activeGarageCar.tune.toe,
+      speedSensitivity: gameSettings.steeringSpeedSensitivity
     });
     const frontAxle = 1.18;
     const rearAxle = 1.52;
@@ -3376,6 +3382,8 @@ for (const controlId of [
   'settings-volume',
   'settings-units',
   'settings-steering',
+  'settings-max-steering-angle',
+  'settings-steering-speed',
   'settings-fov',
   'settings-hud-scale'
 ]) {

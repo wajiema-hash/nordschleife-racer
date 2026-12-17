@@ -26,6 +26,8 @@ export const DEFAULT_GAME_SETTINGS = Object.freeze({
   soundEnabled: true,
   speedUnits: 'mph',
   steeringSensitivity: 1,
+  maxSteeringAngle: 40,
+  steeringSpeedSensitivity: 2.6,
   cameraFov: 58,
   hudScale: 1
 });
@@ -47,6 +49,8 @@ const anisotropyOptions = [1, 2, 4, 8, 16];
 const postProcessStrengths = [0, 0.25, 0.5, 0.75, 1];
 const gammaOptions = [0.8, 0.9, 1, 1.1, 1.2];
 const steeringSensitivities = [0.6, 0.8, 1, 1.2, 1.4];
+const steeringAngles = [30, 35, 40, 45, 50];
+const steeringSpeedSensitivities = [1.8, 2.2, 2.6, 3, 3.4];
 const cameraFieldsOfView = [50, 58, 66, 74, 82];
 const hudScales = [0.8, 0.9, 1, 1.1, 1.2];
 
@@ -99,6 +103,8 @@ export function normalizeGameSettings(input = {}) {
     soundEnabled: typeof settings.soundEnabled === 'boolean' ? settings.soundEnabled : DEFAULT_GAME_SETTINGS.soundEnabled,
     speedUnits: speedUnitOptions.has(settings.speedUnits) ? settings.speedUnits : DEFAULT_GAME_SETTINGS.speedUnits,
     steeringSensitivity: nearestOption(boundedNumber(settings.steeringSensitivity, DEFAULT_GAME_SETTINGS.steeringSensitivity, 0.6, 1.4), steeringSensitivities, DEFAULT_GAME_SETTINGS.steeringSensitivity),
+    maxSteeringAngle: nearestOption(boundedNumber(settings.maxSteeringAngle, DEFAULT_GAME_SETTINGS.maxSteeringAngle, 30, 50), steeringAngles, DEFAULT_GAME_SETTINGS.maxSteeringAngle),
+    steeringSpeedSensitivity: nearestOption(boundedNumber(settings.steeringSpeedSensitivity, DEFAULT_GAME_SETTINGS.steeringSpeedSensitivity, 1.8, 3.4), steeringSpeedSensitivities, DEFAULT_GAME_SETTINGS.steeringSpeedSensitivity),
     cameraFov: nearestOption(boundedNumber(settings.cameraFov, DEFAULT_GAME_SETTINGS.cameraFov, 50, 82), cameraFieldsOfView, DEFAULT_GAME_SETTINGS.cameraFov),
     hudScale: nearestOption(boundedNumber(settings.hudScale, DEFAULT_GAME_SETTINGS.hudScale, 0.8, 1.2), hudScales, DEFAULT_GAME_SETTINGS.hudScale)
   };

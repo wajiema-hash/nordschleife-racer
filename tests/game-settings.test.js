@@ -13,6 +13,8 @@ test('game settings clamp numeric values to supported ranges', () => {
     renderScale: 10,
     engineVolume: -1,
     steeringSensitivity: 0,
+    maxSteeringAngle: 100,
+    steeringSpeedSensitivity: 0,
     cameraFov: 100,
     hudScale: 0.1
   }), {
@@ -20,15 +22,26 @@ test('game settings clamp numeric values to supported ranges', () => {
     renderScale: 4,
     engineVolume: 0,
     steeringSensitivity: 0.6,
+    maxSteeringAngle: 50,
+    steeringSpeedSensitivity: 1.8,
     cameraFov: 82,
     hudScale: 0.8
   });
 });
 
 test('discrete settings normalize to selectable menu values', () => {
-  const settings = normalizeGameSettings({ renderScale: 0.8, steeringSensitivity: 1.08, cameraFov: 68, hudScale: 1.08 });
+  const settings = normalizeGameSettings({
+    renderScale: 0.8,
+    steeringSensitivity: 1.08,
+    maxSteeringAngle: 42,
+    steeringSpeedSensitivity: 2.9,
+    cameraFov: 68,
+    hudScale: 1.08
+  });
   assert.equal(settings.renderScale, 0.75);
   assert.equal(settings.steeringSensitivity, 1);
+  assert.equal(settings.maxSteeringAngle, 40);
+  assert.equal(settings.steeringSpeedSensitivity, 3);
   assert.equal(settings.cameraFov, 66);
   assert.equal(settings.hudScale, 1.1);
 });

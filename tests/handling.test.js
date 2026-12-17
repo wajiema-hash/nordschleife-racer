@@ -45,6 +45,17 @@ test('steering input and reverse direction affect wheel angle predictably', () =
   assert.ok(steering({ direction: -1 }) < 0);
 });
 
+test('steering lock and high-speed response settings independently increase steering authority', () => {
+  const standardLock = steering({ speed: 0, steeringLock: 0.56 });
+  const increasedLock = steering({ speed: 0, steeringLock: 0.78 });
+  const standardAtSpeed = steering({ speed: 25, speedSensitivity: 1.8 });
+  const responsiveAtSpeed = steering({ speed: 25, speedSensitivity: 3.4 });
+  assert.ok(increasedLock > standardLock);
+  assert.ok(responsiveAtSpeed > standardAtSpeed);
+  assert.ok(steering({ speed: 0, steeringLock: 0.78, toe: 1 }) <= 0.78,
+    'toe must not exceed the configured maximum steering lock');
+});
+
 test('off-track tire grip fades progressively without removing steering authority', () => {
   const roadGrip = calculateSurfaceGrip(0);
   const edgeGrip = calculateSurfaceGrip(9.25);
@@ -141,6 +152,7 @@ test('engine power increases available high-speed drive force while tires remain
 test('invalid steering, drivetrain, and tire values are rejected', () => {
   assert.throws(() => steering({ speed: -1 }), RangeError);
   assert.throws(() => steering({ wheelbase: 0 }), RangeError);
+  assert.throws(() => steering({ speedSensitivity: 0 }), RangeError);
   assert.throws(() => calculateSurfaceGrip(Number.NaN), RangeError);
   assert.throws(() => calculateDrivetrainSplit('invalid'), RangeError);
   assert.throws(() => calculateAxleForces(axleSetup({ trackWidth: 0 })), RangeError);

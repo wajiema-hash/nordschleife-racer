@@ -163,19 +163,20 @@ export function calculateSteeringAngle({
   maxLateralG,
   wheelbase = 2.7,
   direction = 1,
-  toe = 0
+  toe = 0,
+  speedSensitivity = 1.8
 }) {
-  const values = [input, steeringLock, speed, maxLateralG, wheelbase, direction, toe];
+  const values = [input, steeringLock, speed, maxLateralG, wheelbase, direction, toe, speedSensitivity];
   if (!values.every(Number.isFinite) || steeringLock < 0 || speed < 0 ||
-      maxLateralG <= 0 || wheelbase <= 0) {
+      maxLateralG <= 0 || wheelbase <= 0 || speedSensitivity <= 0) {
     throw new RangeError('Steering requires finite values and positive wheelbase and lateral capacity.');
   }
 
-  const maximumLateralAcceleration = maxLateralG * 9.81 * 1.8;
+  const maximumLateralAcceleration = maxLateralG * 9.81 * speedSensitivity;
   const speedLimitedAngle = Math.atan(maximumLateralAcceleration * wheelbase / Math.max(speed ** 2, 1));
   const speedSensitiveLock = Math.min(steeringLock, speedLimitedAngle);
-  return Math.max(-1, Math.min(1, input)) * speedSensitiveLock *
-    direction * (1 + toe * 0.4);
+  const toeAdjustedInput = Math.max(-1, Math.min(1, input)) * (1 + toe * 0.4);
+  return Math.max(-1, Math.min(1, toeAdjustedInput)) * speedSensitiveLock * direction;
 }
 
 export function calculateSurfaceGrip(lateralOffset, roadHalfWidth = 9.25) {
