@@ -12,6 +12,7 @@
     <div id="app">
       <canvas id="game"></canvas>
       <div class="vignette"></div>
+      <output class="fps-counter hidden" id="fps-counter" aria-live="off">FPS --</output>
       <button class="fullscreen-toggle" id="fullscreen-toggle" type="button" aria-label="Enter fullscreen" aria-pressed="false" title="Enter fullscreen">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" /></svg>
       </button>
@@ -66,21 +67,57 @@
               </select>
             </label>
             <label class="settings-control">Anti-aliasing (MSAA)
-              <select id="settings-antialias">
-                <option value="on">On · 4× MSAA (GPU-dependent)</option>
-                <option value="off">Off</option>
+              <select id="settings-msaa">
+                <option value="0">Off</option>
+                <option value="2">2× MSAA</option>
+                <option value="4">4× MSAA</option>
+                <option value="8">8× MSAA · GPU-dependent</option>
               </select>
             </label>
             <label class="settings-control">Shadow quality
               <select id="settings-shadows">
                 <option value="off">Off</option>
-                <option value="low">Low</option>
-                <option value="high">High</option>
-                <option value="ultra">Ultra</option>
+                <option value="very-low">Very low · 256²</option>
+                <option value="low">Low · 512²</option>
+                <option value="medium">Medium · 1024²</option>
+                <option value="high">High · 2048²</option>
+                <option value="ultra">Ultra · 4096²</option>
+                <option value="cinematic">Cinematic · 8192² · GPU-dependent</option>
               </select>
             </label>
-            <p class="settings-note">FSR 1 is AMD's spatial EASU upscaler, not temporal FSR 2/3. Trilinear controls mipmapped material textures, not canvas upscaling. This scene currently uses procedural materials without image textures.</p>
-            <p class="settings-note">DLSS needs NVIDIA's native integration and is not supported by this browser renderer. 16K output depends on GPU/browser limits and can require over 1 GB of GPU memory.</p>
+            <label class="settings-control">Rendering distance
+              <select id="settings-render-distance">
+                <option value="1000">1 km · performance</option>
+                <option value="2000">2 km</option>
+                <option value="4000">4 km · default</option>
+                <option value="8000">8 km · high</option>
+                <option value="16000">16 km · GPU-dependent</option>
+              </select>
+            </label>
+            <label class="settings-control">Frame-rate limit
+              <select id="settings-fps-limit">
+                <option value="0">Unlimited · display/GPU dependent</option>
+                <option value="30">30 FPS</option>
+                <option value="60">60 FPS</option>
+                <option value="90">90 FPS</option>
+                <option value="120">120 FPS</option>
+                <option value="144">144 FPS</option>
+              </select>
+            </label>
+            <label class="settings-control">FPS counter
+              <select id="settings-fps-counter">
+                <option value="off">Off</option>
+                <option value="on">On · live FPS and frame time</option>
+              </select>
+            </label>
+            <label class="settings-control">Ray tracing / light paths
+              <select id="settings-ray-tracing" disabled aria-describedby="settings-render-limit-note">
+                <option>Unavailable · browser WebGL renderer</option>
+              </select>
+            </label>
+            <p class="settings-note" id="settings-render-limit-note">Ray tracing, path tracing/light paths, DLSS, and temporal FSR are not exposed by this WebGL renderer. These options are shown as unavailable rather than pretending to enable them.</p>
+            <p class="settings-note">FSR 1 EASU and bilinear are spatial upscalers. MSAA and shadow map sizes are capped by the GPU. Trilinear filtering only affects mipmapped textures; current scene materials are procedural.</p>
+            <p class="settings-note">Very high supersampling and cinematic shadows can exhaust browser/GPU memory. 16K output depends on GPU/browser limits and may require over 1 GB of GPU memory.</p>
             <p class="settings-note" id="settings-graphics-status">Resolution scale is limited by your display and GPU.</p>
           </fieldset>
           <fieldset>

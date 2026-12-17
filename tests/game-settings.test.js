@@ -42,6 +42,39 @@ test('upscalers and texture filtering only accept implemented browser modes', ()
   assert.equal(normalizeGameSettings({ textureFiltering: 'bilinear' }).textureFiltering, 'bilinear');
 });
 
+test('graphics controls normalize MSAA, shadow tiers, render distance, FPS display, and frame limits', () => {
+  const settings = normalizeGameSettings({
+    msaaSamples: 8,
+    shadows: 'cinematic',
+    renderDistance: 16000,
+    fpsCounter: true,
+    fpsLimit: 120
+  });
+  assert.equal(settings.msaaSamples, 8);
+  assert.equal(settings.antialias, true);
+  assert.equal(settings.shadows, 'cinematic');
+  assert.equal(settings.renderDistance, 16000);
+  assert.equal(settings.fpsCounter, true);
+  assert.equal(settings.fpsLimit, 120);
+});
+
+test('legacy anti-alias setting remains compatible and unsupported graphics modes are rejected', () => {
+  assert.equal(normalizeGameSettings({ antialias: false }).msaaSamples, 0);
+  assert.equal(normalizeGameSettings({ antialias: true }).msaaSamples, 4);
+  const settings = normalizeGameSettings({
+    msaaSamples: 3,
+    shadows: 'raytraced',
+    renderDistance: 50000,
+    fpsCounter: 'yes',
+    fpsLimit: 70
+  });
+  assert.equal(settings.msaaSamples, 2);
+  assert.equal(settings.shadows, DEFAULT_GAME_SETTINGS.shadows);
+  assert.equal(settings.renderDistance, 16000);
+  assert.equal(settings.fpsCounter, false);
+  assert.equal(settings.fpsLimit, 60);
+});
+
 test('4x render scaling supports the 16K supersampling setting', () => {
   assert.equal(normalizeGameSettings({ renderScale: 4 }).renderScale, 4);
 });

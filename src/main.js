@@ -110,6 +110,10 @@ const finishDetail = document.querySelector('#finish-detail');
 const toast = document.querySelector('#toast');
 const settingsDialog = document.querySelector('#settings-dialog');
 const settingsGraphicsStatus = document.querySelector('#settings-graphics-status');
+const fpsCounterElement = document.querySelector('#fps-counter');
+let lastRenderedAt = 0;
+let fpsWindowStart = 0;
+let renderedFramesInWindow = 0;
 
 function readLocalStorage(key) {
   try {
@@ -148,7 +152,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9baea9);
 scene.fog = new THREE.FogExp2(0x9baea9, 0.00155);
 
-const camera = new THREE.PerspectiveCamera(gameSettings.cameraFov, innerWidth / innerHeight, 0.1, 2000);
+const camera = new THREE.PerspectiveCamera(gameSettings.cameraFov, innerWidth / innerHeight, 0.1, gameSettings.renderDistance);
 camera.position.set(0, 9, 21);
 
 function maximumRenderEdge(renderer) {
@@ -195,7 +199,7 @@ function createSceneRenderTarget() {
     stencilBuffer: false
   });
   const maxSamples = renderer.getContext().getParameter(renderer.getContext().MAX_SAMPLES);
-  target.samples = gameSettings.antialias ? Math.min(4, maxSamples) : 0;
+  target.samples = Math.min(gameSettings.msaaSamples, maxSamples);
   return target;
 }
 
@@ -235,7 +239,7 @@ function resizeRenderTargets() {
   const outputWidth = Math.max(1, Math.floor(innerWidth * displayRatio));
   const outputHeight = Math.max(1, Math.floor(innerHeight * displayRatio));
   const targetScale = Math.min(gameSettings.renderScale, maxEdge / Math.max(outputWidth, outputHeight));
-  useDirectRender = gameSettings.upscaler === 'bilinear' && !gameSettings.antialias;
+  useDirectRender = gameSettings.upscaler === 'bilinear' && gameSettings.msaaSamples === 0;
   if (useDirectRender) {
     const renderPixelRatio = Math.min(
       displayRatio * targetScale,
@@ -300,9 +304,17 @@ const sun = new THREE.DirectionalLight(0xffefd4, 3.2);
 sun.position.set(-120, 180, 90);
 sun.castShadow = gameSettings.shadows !== 'off';
 function shadowMapSize(quality) {
-  return quality === 'ultra' ? 2048 : quality === 'low' ? 512 : 1024;
+  return ({
+    'very-low': 256,
+    low: 512,
+    medium: 1024,
+    high: 2048,
+    ultra: 4096,
+    cinematic: 8192
+  })[quality] ?? 2048;
 }
-sun.shadow.mapSize.set(shadowMapSize(gameSettings.shadows), shadowMapSize(gameSettings.shadows));
+const initialShadowResolution = Math.min(shadowMapSize(gameSettings.shadows), renderer.capabilities.maxTextureSize);
+sun.shadow.mapSize.set(initialShadowResolution, initialShadowResolution);
 sun.shadow.camera.left = -260;
 sun.shadow.camera.right = 260;
 sun.shadow.camera.top = 260;
@@ -314,7 +326,7 @@ function updateShadowSettings() {
   const enabled = gameSettings.shadows !== 'off';
   renderer.shadowMap.enabled = enabled;
   sun.castShadow = enabled;
-  const resolution = shadowMapSize(gameSettings.shadows);
+  const resolution = Math.min(shadowMapSize(gameSettings.shadows), renderer.capabilities.maxTextureSize);
   if (sun.shadow.mapSize.x !== resolution || sun.shadow.mapSize.y !== resolution) {
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
@@ -322,15 +334,23 @@ function updateShadowSettings() {
   }
 }
 
+function updateRenderDistance() {
+  camera.far = gameSettings.renderDistance;
+  camera.updateProjectionMatrix();
+  scene.fog.density = 2.2 / gameSettings.renderDistance;
+}
+
 function applyGraphicsSettings(previousSettings) {
-  if (previousSettings.antialias !== gameSettings.antialias ||
+  if (previousSettings.msaaSamples !== gameSettings.msaaSamples ||
       previousSettings.upscaler !== gameSettings.upscaler) {
     recreateSceneRenderTarget();
   }
   resizeRenderTargets();
   updateShadowSettings();
+  updateRenderDistance();
   camera.fov = gameSettings.cameraFov;
   camera.updateProjectionMatrix();
+  lastRenderedAt = 0;
   updateGraphicsStatus();
 }
 
@@ -344,7 +364,10 @@ function updateGraphicsStatus() {
     ? ' · capped by GPU edge limit'
     : '';
   const maximumResolution = edgeLimit >= 16384 ? '16K-capable' : '16K not supported on this GPU';
-  settingsGraphicsStatus.textContent = `${method} · scene ${inputWidth}×${inputHeight} (${renderScale}×) → output ${outputWidth}×${outputHeight} · ${aa}${limited}. GPU edge cap: ${edgeLimit.toLocaleString()}px · ${maximumResolution}.`;
+  const requestedShadowSize = shadowMapSize(gameSettings.shadows);
+  const appliedShadowSize = Math.min(requestedShadowSize, renderer.capabilities.maxTextureSize);
+  const shadowLimit = appliedShadowSize < requestedShadowSize ? ` · shadow map capped to ${appliedShadowSize}px` : '';
+  settingsGraphicsStatus.textContent = `${method} · scene ${inputWidth}×${inputHeight} (${renderScale}×) → output ${outputWidth}×${outputHeight} · ${aa} · shadows ${gameSettings.shadows} (${appliedShadowSize}²${shadowLimit}) · view ${gameSettings.renderDistance / 1000} km · ${gameSettings.fpsLimit || 'uncapped'} FPS limit. GPU edge cap: ${edgeLimit.toLocaleString()}px · ${maximumResolution}.`;
 }
 
 const storedTrackId = readLocalStorage('nordschleife-track');
@@ -1898,10 +1921,10 @@ function updateEngineAudio() {
 }
 
 const qualityPresets = {
-  performance: { renderScale: 0.67, antialias: false, shadows: 'off' },
-  balanced: { renderScale: 0.75, antialias: true, shadows: 'low' },
-  high: { renderScale: 1, antialias: true, shadows: 'high' },
-  ultra: { renderScale: 1.5, antialias: true, shadows: 'ultra' }
+  performance: { renderScale: 0.67, msaaSamples: 0, antialias: false, shadows: 'off', renderDistance: 2000 },
+  balanced: { renderScale: 0.75, msaaSamples: 2, antialias: true, shadows: 'low', renderDistance: 4000 },
+  high: { renderScale: 1, msaaSamples: 4, antialias: true, shadows: 'high', renderDistance: 8000 },
+  ultra: { renderScale: 1.5, msaaSamples: 8, antialias: true, shadows: 'ultra', renderDistance: 16000 }
 };
 
 function syncSettingsControls() {
@@ -1909,8 +1932,12 @@ function syncSettingsControls() {
   document.querySelector('#settings-render-scale').value = String(gameSettings.renderScale);
   document.querySelector('#settings-upscaler').value = gameSettings.upscaler;
   document.querySelector('#settings-texture-filtering').value = gameSettings.textureFiltering;
-  document.querySelector('#settings-antialias').value = gameSettings.antialias ? 'on' : 'off';
+  document.querySelector('#settings-msaa').value = String(gameSettings.msaaSamples);
   document.querySelector('#settings-shadows').value = gameSettings.shadows;
+  document.querySelector('#settings-render-distance').value = String(gameSettings.renderDistance);
+  document.querySelector('#settings-fps-limit').value = String(gameSettings.fpsLimit);
+  document.querySelector('#settings-fps-counter').value = gameSettings.fpsCounter ? 'on' : 'off';
+  fpsCounterElement.classList.toggle('hidden', !gameSettings.fpsCounter);
   document.querySelector('#settings-volume').value = String(Math.round(gameSettings.engineVolume * 100));
   document.querySelector('#settings-volume-output').value = `${Math.round(gameSettings.engineVolume * 100)}%`;
   document.querySelector('#settings-units').value = gameSettings.speedUnits;
@@ -1930,13 +1957,16 @@ function commitGameSettings(nextSettings) {
   const previousSettings = gameSettings;
   gameSettings = normalizeGameSettings(nextSettings);
   const graphicsChanged = previousSettings.renderScale !== gameSettings.renderScale ||
-    previousSettings.antialias !== gameSettings.antialias ||
+    previousSettings.msaaSamples !== gameSettings.msaaSamples ||
     previousSettings.upscaler !== gameSettings.upscaler ||
     previousSettings.shadows !== gameSettings.shadows ||
+    previousSettings.renderDistance !== gameSettings.renderDistance ||
+    previousSettings.fpsLimit !== gameSettings.fpsLimit ||
     previousSettings.cameraFov !== gameSettings.cameraFov;
   try {
     if (graphicsChanged) applyGraphicsSettings(previousSettings);
     if (previousSettings.textureFiltering !== gameSettings.textureFiltering) applyTextureFiltering();
+    if (previousSettings.fpsLimit !== gameSettings.fpsLimit) lastRenderedAt = 0;
     soundEnabled = gameSettings.soundEnabled;
     syncSettingsControls();
     saveGameSettings();
@@ -1955,14 +1985,21 @@ function readSettingsControls(changedControlId) {
   updated.renderScale = Number(document.querySelector('#settings-render-scale').value);
   updated.upscaler = document.querySelector('#settings-upscaler').value;
   updated.textureFiltering = document.querySelector('#settings-texture-filtering').value;
-  updated.antialias = document.querySelector('#settings-antialias').value === 'on';
+  updated.msaaSamples = Number(document.querySelector('#settings-msaa').value);
+  updated.antialias = updated.msaaSamples > 0;
   updated.shadows = document.querySelector('#settings-shadows').value;
+  updated.renderDistance = Number(document.querySelector('#settings-render-distance').value);
+  updated.fpsLimit = Number(document.querySelector('#settings-fps-limit').value);
+  updated.fpsCounter = document.querySelector('#settings-fps-counter').value === 'on';
   updated.engineVolume = Number(document.querySelector('#settings-volume').value) / 100;
   updated.speedUnits = document.querySelector('#settings-units').value;
   updated.steeringSensitivity = Number(document.querySelector('#settings-steering').value);
   updated.cameraFov = Number(document.querySelector('#settings-fov').value);
   updated.hudScale = Number(document.querySelector('#settings-hud-scale').value);
-  if (['settings-render-scale', 'settings-upscaler', 'settings-antialias', 'settings-shadows'].includes(changedControlId)) updated.quality = 'custom';
+  if ([
+    'settings-render-scale', 'settings-upscaler', 'settings-msaa', 'settings-shadows',
+    'settings-render-distance'
+  ].includes(changedControlId)) updated.quality = 'custom';
   commitGameSettings(updated);
 }
 
@@ -3135,8 +3172,11 @@ for (const controlId of [
   'settings-render-scale',
   'settings-upscaler',
   'settings-texture-filtering',
-  'settings-antialias',
+  'settings-msaa',
   'settings-shadows',
+  'settings-render-distance',
+  'settings-fps-limit',
+  'settings-fps-counter',
   'settings-volume',
   'settings-units',
   'settings-steering',
@@ -3285,23 +3325,39 @@ drawMap();
 renderFrame();
 const simulationStep = 1 / 60;
 let simulationRemainder = 0;
+function renderAtConfiguredRate(timestamp) {
+  const frameInterval = gameSettings.fpsLimit ? 1000 / gameSettings.fpsLimit : 0;
+  if (frameInterval && lastRenderedAt && timestamp - lastRenderedAt < frameInterval - 0.5) return;
+  renderFrame();
+  lastRenderedAt = timestamp;
+  if (!fpsWindowStart) fpsWindowStart = timestamp;
+  renderedFramesInWindow++;
+  const windowDuration = timestamp - fpsWindowStart;
+  if (windowDuration >= 500) {
+    const fps = Math.round(renderedFramesInWindow * 1000 / windowDuration);
+    fpsCounterElement.textContent = `${fps} FPS · ${(1000 / Math.max(1, fps)).toFixed(1)} ms`;
+    renderedFramesInWindow = 0;
+    fpsWindowStart = timestamp;
+  }
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const frameDelta = clock.getDelta();
   if (garageMode) {
     updateCamera(Math.min(frameDelta, 0.1), currentTrackPoint);
-    renderFrame();
+    renderAtConfiguredRate(performance.now());
     return;
   }
   if (paused || raceFinished || !lapStarted) {
     updateCamera(Math.min(frameDelta, 0.1), activeRaceMode === 'drag' ? startPoint : currentTrackPoint);
-    renderFrame();
+    renderAtConfiguredRate(performance.now());
     return;
   }
   const timing = accumulateFixedSteps(simulationRemainder, frameDelta, simulationStep);
   simulationRemainder = timing.remainder;
   for (let step = 0; step < timing.steps; step++) update(simulationStep);
   updateCamera(Math.min(frameDelta, 0.1), activeRaceMode === 'drag' ? startPoint : currentTrackPoint);
-  renderFrame();
+  renderAtConfiguredRate(performance.now());
 }
 animate();
