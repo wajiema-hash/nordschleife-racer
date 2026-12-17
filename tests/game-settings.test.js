@@ -58,21 +58,64 @@ test('graphics controls normalize MSAA, shadow tiers, render distance, FPS displ
   assert.equal(settings.fpsLimit, 120);
 });
 
+test('resolution, aspect ratio, dynamic scaling, and post-process controls normalize', () => {
+  const settings = normalizeGameSettings({
+    resolution: '2160p',
+    aspectRatio: '21:9',
+    dynamicResolution: true,
+    dynamicResolutionTarget: 90,
+    shadowDistance: 1200,
+    fogEnabled: false,
+    fxaa: true,
+    sharpening: 0.75,
+    chromaticAberration: 0.25,
+    filmGrain: 0.5,
+    bloom: true,
+    gamma: 1.1,
+    anisotropy: 8
+  });
+  assert.equal(settings.resolution, '2160p');
+  assert.equal(settings.aspectRatio, '21:9');
+  assert.equal(settings.dynamicResolution, true);
+  assert.equal(settings.dynamicResolutionTarget, 90);
+  assert.equal(settings.shadowDistance, 1200);
+  assert.equal(settings.fogEnabled, false);
+  assert.equal(settings.fxaa, true);
+  assert.equal(settings.sharpening, 0.75);
+  assert.equal(settings.chromaticAberration, 0.25);
+  assert.equal(settings.filmGrain, 0.5);
+  assert.equal(settings.bloom, true);
+  assert.equal(settings.gamma, 1.1);
+  assert.equal(settings.anisotropy, 8);
+});
+
 test('legacy anti-alias setting remains compatible and unsupported graphics modes are rejected', () => {
   assert.equal(normalizeGameSettings({ antialias: false }).msaaSamples, 0);
   assert.equal(normalizeGameSettings({ antialias: true }).msaaSamples, 4);
   const settings = normalizeGameSettings({
     msaaSamples: 3,
     shadows: 'raytraced',
+    resolution: '8k',
+    aspectRatio: '17:9',
+    shadowDistance: 9000,
     renderDistance: 50000,
     fpsCounter: 'yes',
-    fpsLimit: 70
+    fpsLimit: 70,
+    dynamicResolution: 'enabled',
+    fxaa: 'yes',
+    gamma: 3
   });
   assert.equal(settings.msaaSamples, 2);
   assert.equal(settings.shadows, DEFAULT_GAME_SETTINGS.shadows);
+  assert.equal(settings.resolution, DEFAULT_GAME_SETTINGS.resolution);
+  assert.equal(settings.aspectRatio, DEFAULT_GAME_SETTINGS.aspectRatio);
+  assert.equal(settings.shadowDistance, 2400);
   assert.equal(settings.renderDistance, 16000);
   assert.equal(settings.fpsCounter, false);
   assert.equal(settings.fpsLimit, 60);
+  assert.equal(settings.dynamicResolution, false);
+  assert.equal(settings.fxaa, false);
+  assert.equal(settings.gamma, 1.2);
 });
 
 test('4x render scaling supports the 16K supersampling setting', () => {
